@@ -333,13 +333,8 @@
         doc.setFontSize(12);
         const reportTitle = isCategoryReport
           ? `RELATÓRIO INDEPENDENTE DE DESPESAS: CATEGORIA ${categoryLabel}`
-          : (options.monthLabel ? `RELATÓRIO DE DESPESAS PARA PAGAR - ${options.monthLabel.toUpperCase()}` : 'RELATÓRIO CONSOLIDADO DE DESPESAS PARA PAGAR');
-        doc.text(reportTitle, margin, 36);
-
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8.5);
-        doc.setTextColor(75, 85, 99);
-        doc.text(`Período de Referência: ${periodLabel}   |   Total de Lançamentos: ${bills.length} conta(s)`, margin, 41);
+          : 'RELATÓRIO DE DESPESAS PARA PAGAR';
+        doc.text(reportTitle, margin, 36.5);
 
         // 3. Totais Financeiros (Cards de Resumo)
         const totalAmount = bills.reduce((acc, b) => acc + (Number(b.amount) || 0), 0);
@@ -351,7 +346,7 @@
         const totalPending = pendingBills.reduce((acc, b) => acc + (Number(b.amount) || 0), 0);
         const pctPaid = totalAmount > 0 ? ((totalPaid / totalAmount) * 100).toFixed(0) : 0;
 
-        const cardY = 44;
+        const cardY = 40.5;
         const cardWidth = (pageWidth - (margin * 2) - 6) / 3;
         const cardHeight = 15;
 
@@ -399,26 +394,8 @@
         doc.setFontSize(6.8);
         doc.text(`${bills.length} despesa(s) no período`, card3X + 3, cardY + 13.5);
 
-        // 4. Faixa de Totais por Unidade (LD, REC, SE)
-        const unitY = cardY + cardHeight + 2.5;
-        doc.setFillColor(245, 245, 245);
-        doc.setDrawColor(225, 225, 225);
-        doc.roundedRect(margin, unitY, pageWidth - (margin * 2), 6.5, 1.5, 1.5, 'FD');
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.2);
-        doc.setTextColor(50, 50, 50);
-
-        const unitsTexts = ['LD', 'REC', 'SE'].map((loc) => {
-          const locBills = bills.filter((b) => (b.location === 'CG' ? 'LD' : (b.location || 'LD')) === loc);
-          const locTotal = locBills.reduce((acc, b) => acc + (Number(b.amount) || 0), 0);
-          const locPaid = locBills.filter((b) => b.effectiveStatus === 'pago').reduce((acc, b) => acc + (Number(b.amount) || 0), 0);
-          const locPending = locTotal - locPaid;
-          return `UNIDADE ${loc}: ${format(locTotal)} (Pago: ${format(locPaid)} | A Pagar: ${format(locPending)})`;
-        });
-        doc.text(unitsTexts.join('   •   '), margin + 3, unitY + 4.5);
-
-        // 5. Tabela Detalhada com AutoTable
-        const tableStartY = unitY + 9;
+        // 4. Tabela Detalhada com AutoTable
+        const tableStartY = cardY + cardHeight + 4;
         const tableHeaders = [
           ['#', 'Local', 'Tipo', 'Descrição da Despesa', 'Categoria', 'Vencimento', 'Situação / Pgto', 'NF / Doc', 'Valor (R$)']
         ];
