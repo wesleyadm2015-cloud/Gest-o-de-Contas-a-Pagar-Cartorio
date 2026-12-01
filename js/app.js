@@ -105,13 +105,18 @@
       // Desbloqueia a interface com transição suave assim que o layout já está montado
       window.UIManager.hideAuthScreen();
 
-      // Se must_change_password = true em public.profiles, abre imediatamente o modal obrigatório (sem fechar)
-      const mustChangePass = Boolean(
-        profile?.must_change_password === true ||
-        (window.AuthService && window.AuthService.needsPasswordChange(user, profile))
-      );
-      if (mustChangePass) {
+      // Consulta direto da tabela public.profiles e só abre o modal se o banco retornar estritamente true
+      let mustChangePass = false;
+      if (window.AuthService && window.AuthService.isLiveConfigured && user?.id) {
+        mustChangePass = (await window.AuthService.checkMustChangePassword(user.id)) === true;
+      } else {
+        mustChangePass = profile?.must_change_password === true;
+      }
+
+      if (mustChangePass === true) {
         window.UIManager.openChangePasswordModal({ mandatory: true });
+      } else {
+        window.UIManager.closeChangePasswordModal(true);
       }
 
       // Sincroniza dados atualizados diretamente do Supabase
@@ -3598,10 +3603,9 @@
         if (btnText) btnText.textContent = 'Autenticando...';
 
         try {
-          const { user, profile, mustChangePassword, requiresPasswordChange } = await window.AuthService.login(email, pass);
-          const needsChange = Boolean(mustChangePassword || requiresPasswordChange);
+          const { user, profile, mustChangePassword } = await window.AuthService.login(email, pass);
           await this._bootstrapAuthenticatedApp(user, profile);
-          if (needsChange) {
+          if (mustChangePassword === true) {
             window.UIManager.openChangePasswordModal({ mandatory: true });
             window.UIManager.showToast('Senha provisória detectada! Defina sua nova senha para continuar.', 'info', 5000);
           } else {

@@ -74,30 +74,25 @@
     }
 
     /**
-     * Verifica se o usuário precisa trocar a senha provisória antes de usar o sistema
-     * Prioriza o campo `must_change_password` da tabela `public.profiles`
-     * @param {Object} user
+     * Verifica se o usuário precisa trocar a senha provisória com base estrita
+     * no campo `must_change_password` da tabela `public.profiles`
+     * @param {Object} _user
      * @param {Object} [profile=this.currentProfile]
      * @returns {boolean}
      */
-    needsPasswordChange(user, profile = this.currentProfile) {
-      if (profile && typeof profile.must_change_password === 'boolean') {
-        return profile.must_change_password === true;
-      }
-      if (user && user.user_metadata && user.user_metadata.must_change_password === true) {
-        return true;
-      }
-      return false;
+    needsPasswordChange(_user, profile = this.currentProfile) {
+      return profile?.must_change_password === true;
     }
 
     /**
      * Consulta diretamente `must_change_password` do usuário na tabela `public.profiles`
+     * Retorna estritamente true apenas quando o valor no banco for true
      * @param {string} userId
      * @returns {Promise<boolean>}
      */
     async checkMustChangePassword(userId) {
       if (!this.isLiveConfigured || !this._client || !userId) {
-        return Boolean(this.currentProfile?.must_change_password === true);
+        return false;
       }
 
       try {
@@ -105,25 +100,23 @@
           .from('profiles')
           .select('must_change_password')
           .eq('id', userId)
-          .maybeSingle();
+          .single();
 
         if (error) {
-          console.warn('[AuthService] Aviso ao consultar must_change_password em profiles:', error.message);
-          return this.needsPasswordChange(this.currentUser, this.currentProfile);
+          console.error('[AuthService] Erro ao consultar must_change_password em public.profiles:', error.message);
+          return false;
         }
 
-        if (data && typeof data.must_change_password === 'boolean') {
-          if (this.currentProfile && this.currentProfile.id === userId) {
-            this.currentProfile.must_change_password = data.must_change_password;
-            this._saveCachedProfile(this.currentProfile);
-          }
-          return data.must_change_password === true;
+        const mustChange = data?.must_change_password === true;
+        if (this.currentProfile && this.currentProfile.id === userId) {
+          this.currentProfile.must_change_password = mustChange;
+          this._saveCachedProfile(this.currentProfile);
         }
+        return mustChange;
       } catch (err) {
-        console.warn('[AuthService] Falha ao consultar must_change_password:', err);
+        console.error('[AuthService] Falha ao consultar must_change_password em public.profiles:', err);
+        return false;
       }
-
-      return this.needsPasswordChange(this.currentUser, this.currentProfile);
     }
 
     /**
@@ -423,10 +416,7 @@
 
         if (data) {
           const resolvedRole = isPrimaryMaster ? 'master' : this.normalizeRole(data.role);
-          const mustChangePass =
-            typeof data.must_change_password === 'boolean'
-              ? data.must_change_password
-              : Boolean(this.currentUser?.user_metadata?.must_change_password === true);
+          const mustChangePass = data.must_change_password === true;
           const normalized = {
             ...data,
             nome: data.nome || data.name || (data.email ? data.email.split('@')[0] : 'Usuário'),
@@ -661,31 +651,52 @@
         return true;
       }
 
-      const { data, error } = await this._client.auth.updateUser({
-        password: cleanPass,
+      // 1. Atualiza a senha no Supabase Auth
+      const { data: passData, error: passError } = await this._client.auth.updateUser({
+        password: cleanPass
+      });
+
+      if (passError) {
+        throw new Error(passError.message || 'Falha ao atualizar senha no Supabase Auth.');
+      }
+
+      let activeUser = passData?.user || this.currentUser;
+      if (!activeUser?.id) {
+        const { data: userLookup } = await this._client.auth.getUser();
+        activeUser = userLookup?.user || null;
+      }
+
+      if (!activeUser?.id) {
+        throw new Error('Não foi possível identificar o usuário logado para atualizar o perfil.');
+      }
+
+      // 2. Atualiza must_change_password = false na tabela public.profiles (falha lança erro)
+      const { data: updatedProfile, error: profileErr } = await this._client
+        .from('profiles')
+        .update({
+          must_change_password: false,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', activeUser.id)
+        .select('id, must_change_password')
+        .single();
+
+      if (profileErr || !updatedProfile || updatedProfile.must_change_password !== false) {
+        throw new Error(
+          profileErr?.message ||
+            'Não foi possível atualizar must_change_password na tabela public.profiles. Verifique as permissões RLS.'
+        );
+      }
+
+      // 3. Atualiza também user_metadata no Supabase Auth
+      const { data: metaData, error: metaErr } = await this._client.auth.updateUser({
         data: {
           must_change_password: false
         }
       });
 
-      if (error) {
-        throw new Error(error.message || 'Falha ao atualizar senha.');
-      }
-
-      // Atualiza must_change_password = false na tabela public.profiles para o usuário logado
-      const targetUserId = data?.user?.id || this.currentUser?.id;
-      if (targetUserId) {
-        const { error: profileErr } = await this._client
-          .from('profiles')
-          .update({
-            must_change_password: false,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', targetUserId);
-
-        if (profileErr) {
-          console.warn('[AuthService] Aviso ao atualizar must_change_password em public.profiles:', profileErr.message);
-        }
+      if (metaErr) {
+        throw new Error(metaErr.message || 'Não foi possível atualizar os metadados do usuário no Supabase Auth.');
       }
 
       this.isRecoveryMode = false;
@@ -696,9 +707,7 @@
         history.replaceState(null, null, window.location.pathname);
       }
 
-      if (data?.user) {
-        this.currentUser = data.user;
-      }
+      this.currentUser = metaData?.user || activeUser;
       if (this.currentProfile) {
         this.currentProfile = {
           ...this.currentProfile,
@@ -706,9 +715,7 @@
         };
         this._saveCachedProfile(this.currentProfile);
       }
-      if (targetUserId) {
-        await this._loadUserProfile(targetUserId);
-      }
+      await this._loadUserProfile(activeUser.id);
 
       return true;
     }
