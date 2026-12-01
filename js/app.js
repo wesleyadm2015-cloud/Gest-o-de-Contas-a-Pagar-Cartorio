@@ -189,7 +189,8 @@
           this._safeBootCall(() => window.StorageService.getClosedPeriods(), {}, 'períodos fechados'),
           this._safeBootCall(() => window.StorageService.getFixedExpenses(), [], 'despesas fixas'),
           this._safeBootCall(() => window.StorageService.getPortalExpenses(), [], 'portal extrajudicial'),
-          this._safeBootCall(() => window.StorageService.getPortalMeta(), {}, 'conferência portal extrajudicial')
+          this._safeBootCall(() => window.StorageService.getPortalMeta(), {}, 'conferência portal extrajudicial'),
+          this._safeBootCall(() => window.StorageService.loadBillExpenseTypesFallback(), {}, 'classificação F/V')
         ]);
 
         this.allHolidays = Array.isArray(loadedHolidays) ? loadedHolidays : [];
@@ -375,7 +376,8 @@
             const [, portalExpenses, portalMeta] = await Promise.all([
               window.StorageService.getBudgetSettings(),
               window.StorageService.getPortalExpenses(),
-              window.StorageService.getPortalMeta()
+              window.StorageService.getPortalMeta(),
+              window.StorageService.loadBillExpenseTypesFallback()
             ]);
             this.allPortalExpenses = Array.isArray(portalExpenses) ? portalExpenses : [];
             this.portalMeta = (portalMeta && typeof portalMeta === 'object') ? portalMeta : {};
@@ -3678,9 +3680,10 @@
           );
           if (!alreadyExists) {
             const catLabel = b.categoryMeta?.name || b.categoryMeta?.label || b.category || '';
-            const suggestedRubrica = typeof window.AppConfig.suggestPortalRubrica === 'function'
-              ? window.AppConfig.suggestPortalRubrica(b.description, catLabel)
-              : '2.05';
+            const suggestedRubrica = b.portalRubrica
+              || (typeof window.AppConfig.suggestPortalRubrica === 'function'
+                ? window.AppConfig.suggestPortalRubrica(b.description, catLabel)
+                : '2.05');
 
             toImport.push({
               competence: periodKey,
@@ -3919,6 +3922,7 @@
       }
       const dueDate = document.getElementById('bill-due-date').value;
       const category = document.getElementById('bill-category')?.value || (Object.keys(window.AppConfig.CATEGORIES || {})[0] || 'geral');
+      const portalRubrica = document.getElementById('bill-portal-rubrica')?.value || '';
       const paymentMethod = document.getElementById('bill-payment-method')?.value || 'pix';
       const invoiceNumber = document.getElementById('bill-invoice-number')?.value.trim() || '';
       const documentNumber = document.getElementById('bill-document-number')?.value.trim() || '';
@@ -3973,6 +3977,7 @@
         amount,
         dueDate,
         category,
+        portalRubrica,
         paymentMethod,
         status: finalStatus,
         paymentDate: finalPaymentDate,
@@ -3986,15 +3991,39 @@
         let savedBill;
         if (id) {
           savedBill = await window.StorageService.update(id, billData);
-          window.UIManager.showToast(`Despesa "${description}" atualizada com sucesso!`, 'success');
         } else {
           savedBill = await window.StorageService.create(billData);
-          window.UIManager.showToast(`Nova despesa "${description}" cadastrada!`, 'success');
+        }
+
+        // Sincroniza automaticamente no módulo Portal Extrajudicial (TJSP) se uma rubrica foi selecionada (ou limpa se desmarcada)
+        try {
+          if (typeof window.StorageService.syncBillToPortalExtrajudicial === 'function') {
+            this._markLocalMutation('app_settings');
+            const syncRes = await window.StorageService.syncBillToPortalExtrajudicial({
+              ...savedBill,
+              portalRubrica
+            });
+            if (Array.isArray(syncRes?.all)) {
+              this.allPortalExpenses = syncRes.all;
+              this._updatePortalSidebarBadge();
+              if (this.activeTab === 'portal-extrajudicial') {
+                this.renderPortalExtrajudicialView();
+              }
+            }
+          }
+        } catch (portalErr) {
+          console.warn('[App] Aviso ao sincronizar conta com Portal Extrajudicial:', portalErr);
         }
 
         window.UIManager.closeBillModal();
         // Atualiza apenas o registro retornado por .select().single() no estado em memória (sem SELECT * completo)
         this._upsertBillInState(savedBill);
+        window.UIManager.showToast(
+          id
+            ? (portalRubrica ? `Despesa "${description}" atualizada e sincronizada no Portal Extrajudicial!` : `Despesa "${description}" atualizada com sucesso!`)
+            : (portalRubrica ? `Nova despesa "${description}" cadastrada e incluída no Portal Extrajudicial!` : `Nova despesa "${description}" cadastrada!`),
+          'success'
+        );
       } catch (err) {
         console.error('Falha ao salvar conta:', err);
         window.UIManager.showToast(err?.message || 'Erro ao gravar os dados no Supabase.', 'error', 6000);
@@ -4173,7 +4202,7 @@
 
       try {
         const updatedBill = await window.StorageService.update(id, { expenseType: newType });
-        this.allBills = window.BillService.upsertBillInList(this.allBills, updatedBill);
+        this._upsertBillInState(updatedBill);
         const label = newType === 'fixa' ? 'Fixa (F)' : 'Variável (V)';
         window.UIManager.showToast(`Despesa "${bill.description}" classificada como ${label}!`, 'success');
       } catch (err) {

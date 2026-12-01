@@ -20,6 +20,8 @@
       this.closedPeriodsKey = 'contadiaria_closed_periods_v1';
       this.portalExpensesKey = 'contadiaria_portal_tjsp_expenses_v1';
       this.portalMetaKey = 'contadiaria_portal_tjsp_meta_v1';
+      this.billExpenseTypesKey = 'contadiaria_bill_expense_types_v1';
+      this.billExtraFieldsKey = 'contadiaria_bill_extra_fields_v1';
       this.billsTable = 'bills';
       this.categoriesTable = 'categories';
       this.holidaysTable = 'holidays';
@@ -32,6 +34,8 @@
       this._holidaysCache = [];
       this._portalExpensesCache = null;
       this._portalMetaCache = null;
+      this._billExpenseTypesCache = null;
+      this._billExtraFieldsCache = null;
       this._realtimeChannel = null;
       this._init();
     }
@@ -76,6 +80,170 @@
     }
 
     /**
+     * Normaliza o tipo de despesa (Fixa = 'fixa' | Variável = 'variavel') aceitando múltiplas variações
+     * @private
+     */
+    _normalizeExpenseType(rawVal) {
+      if (rawVal === undefined || rawVal === null || rawVal === '') return null;
+      if (typeof rawVal === 'boolean') return rawVal ? 'fixa' : 'variavel';
+      const clean = String(rawVal)
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      if (['fixa', 'f', 'fixed', 'true', '1'].includes(clean)) return 'fixa';
+      if (['variavel', 'v', 'variable', 'false', '0'].includes(clean)) return 'variavel';
+      return null;
+    }
+
+    /**
+     * Lê o mapa auxiliar de classificação F/V (usado caso a tabela `bills` no Supabase não tenha a coluna `expense_type`)
+     * @private
+     */
+    _readBillExpenseTypesMap() {
+      if (this._billExpenseTypesCache && typeof this._billExpenseTypesCache === 'object') {
+        return this._billExpenseTypesCache;
+      }
+      try {
+        const raw = localStorage.getItem(this.billExpenseTypesKey);
+        const parsed = raw ? JSON.parse(raw) : {};
+        this._billExpenseTypesCache = parsed && typeof parsed === 'object' ? parsed : {};
+      } catch {
+        this._billExpenseTypesCache = {};
+      }
+      return this._billExpenseTypesCache;
+    }
+
+    /**
+     * Lê o mapa auxiliar universal de campos editados (usado caso alguma coluna opcional não exista em `public.bills`)
+     * @private
+     */
+    _readBillExtraFieldsMap() {
+      if (this._billExtraFieldsCache && typeof this._billExtraFieldsCache === 'object') {
+        return this._billExtraFieldsCache;
+      }
+      try {
+        const raw = localStorage.getItem(this.billExtraFieldsKey);
+        const parsed = raw ? JSON.parse(raw) : {};
+        this._billExtraFieldsCache = parsed && typeof parsed === 'object' ? parsed : {};
+      } catch {
+        this._billExtraFieldsCache = {};
+      }
+      return this._billExtraFieldsCache;
+    }
+
+    /**
+     * Carrega os mapas auxiliares de campos extras / F/V do Supabase (`app_settings`)
+     */
+    async loadBillExpenseTypesFallback() {
+      const localTypes = this._readBillExpenseTypesMap();
+      const localExtra = this._readBillExtraFieldsMap();
+      const [remoteTypes, remoteExtra] = await Promise.all([
+        this._getRemoteSetting('bill_expense_types_fallback'),
+        this._getRemoteSetting('bill_extra_fields_fallback')
+      ]);
+
+      if (remoteTypes.available && remoteTypes.value && typeof remoteTypes.value === 'object') {
+        const mergedTypes = { ...localTypes, ...remoteTypes.value };
+        this._billExpenseTypesCache = mergedTypes;
+        try {
+          localStorage.setItem(this.billExpenseTypesKey, JSON.stringify(mergedTypes));
+        } catch {}
+      }
+
+      if (remoteExtra.available && remoteExtra.value && typeof remoteExtra.value === 'object') {
+        const mergedExtra = { ...localExtra, ...remoteExtra.value };
+        this._billExtraFieldsCache = mergedExtra;
+        try {
+          localStorage.setItem(this.billExtraFieldsKey, JSON.stringify(mergedExtra));
+        } catch {}
+      }
+
+      return this._billExtraFieldsCache || localExtra;
+    }
+
+    /**
+     * Salva campos cujas colunas ainda não existam em `public.bills` no espelho auxiliar (local + `app_settings`)
+     * garantindo que 100% das alterações feitas no modal Editar reflitam na tabela e persistam entre sessões
+     * @private
+     */
+    async _saveBillExtraFieldsFallback(billId, extraPatch = {}) {
+      if (!billId || !extraPatch || Object.keys(extraPatch).length === 0) return;
+      const allMap = { ...this._readBillExtraFieldsMap() };
+      allMap[String(billId)] = {
+        ...(allMap[String(billId)] || {}),
+        ...extraPatch
+      };
+      this._billExtraFieldsCache = allMap;
+      try {
+        localStorage.setItem(this.billExtraFieldsKey, JSON.stringify(allMap));
+      } catch {}
+      try {
+        await this._saveRemoteSetting('bill_extra_fields_fallback', allMap);
+      } catch {}
+    }
+
+    /**
+     * Verifica se a linha retornada pelo Supabase contém qualquer uma das colunas candidatas
+     * @private
+     */
+    _rowHasAnyColumn(row, colNames = []) {
+      if (!row || typeof row !== 'object') return false;
+      return colNames.some((c) => c in row);
+    }
+
+    /**
+     * Garante que todos os campos editados no formulário sejam preservados no objeto salvo
+     * mesmo se alguma coluna opcional não existir ainda na tabela `public.bills`
+     * @private
+     */
+    async _applyMissingColumnsFallback(savedBill, dbRow, submittedData) {
+      if (!savedBill || !savedBill.id || !submittedData) return savedBill;
+
+      const fieldSpecs = [
+        { key: 'location', cols: ['location', 'unit', 'unidade', 'local'], normalize: (v) => (v === 'CG' ? 'LD' : (['LD', 'REC', 'SE'].includes(v) ? v : 'LD')) },
+        { key: 'expenseType', cols: ['expense_type', 'expenseType', 'type', 'tipo', 'bill_type', 'is_fixed'], normalize: (v) => this._normalizeExpenseType(v) || 'variavel' },
+        { key: 'category', cols: ['category', 'category_id', 'categoryId'], normalize: (v) => String(v || 'outros').trim() || 'outros' },
+        { key: 'invoiceNumber', cols: ['invoice_number', 'invoiceNumber', 'nf_number', 'nf'], normalize: (v) => String(v || '').trim() },
+        { key: 'documentNumber', cols: ['document_number', 'documentNumber', 'doc_number', 'doc'], normalize: (v) => String(v || '').trim() },
+        { key: 'paymentMethod', cols: ['payment_method', 'paymentMethod'], normalize: (v) => String(v || 'pix').trim() || 'pix' },
+        { key: 'notes', cols: ['notes', 'observacoes', 'obs'], normalize: (v) => String(v || '').trim() },
+        { key: 'paymentDate', cols: ['payment_date', 'paymentDate', 'paid_at'], normalize: (v) => this._normalizeDateValue(v) },
+        { key: 'status', cols: ['status'], normalize: (v) => String(v || 'pendente').trim() },
+        { key: 'portalRubrica', cols: ['portal_rubrica', 'portalRubrica'], normalize: (v) => String(v || '').trim() }
+      ];
+
+      const missingPatch = {};
+      fieldSpecs.forEach(({ key, cols, normalize }) => {
+        if (submittedData[key] !== undefined && !this._rowHasAnyColumn(dbRow, cols)) {
+          const val = normalize(submittedData[key]);
+          savedBill[key] = val;
+          missingPatch[key] = val;
+        }
+      });
+
+      if (missingPatch.status === 'pendente' || savedBill.status !== 'pago') {
+        if (!this._rowHasAnyColumn(dbRow, ['payment_date', 'paymentDate', 'paid_at'])) {
+          savedBill.paymentDate = null;
+          missingPatch.paymentDate = null;
+        }
+      }
+
+      if (missingPatch.invoiceNumber !== undefined || missingPatch.documentNumber !== undefined) {
+        savedBill.invoiceStatus = (savedBill.invoiceNumber || savedBill.documentNumber) ? 'recebida' : 'aguardando';
+      }
+
+      if (Object.keys(missingPatch).length > 0) {
+        await this._saveBillExtraFieldsFallback(savedBill.id, missingPatch);
+        if (missingPatch.expenseType) {
+          await this._saveBillExpenseTypeFallback(savedBill.id, missingPatch.expenseType);
+        }
+      }
+
+      return savedBill;
+    }
+
+    /**
      * Converte uma linha da tabela `bills` do Supabase (snake_case) para o modelo da aplicação (camelCase)
      * @private
      * @param {Object} row
@@ -83,18 +251,40 @@
      */
     _mapRowToBill(row) {
       if (!row) return null;
-      const dueDate = this._normalizeDateValue(row.due_date ?? row.dueDate) || '';
-      const paymentDate = this._normalizeDateValue(row.payment_date ?? row.paymentDate);
-      const rawLocation = row.location || 'LD';
+      const extraMap = this._readBillExtraFieldsMap();
+      const extra = (row.id && extraMap[String(row.id)]) || {};
+
+      const dueDate = this._normalizeDateValue(row.due_date ?? row.dueDate ?? extra.dueDate) || '';
+      const rawLocation = row.location ?? row.unit ?? row.unidade ?? row.local ?? extra.location ?? 'LD';
       const location = rawLocation === 'CG' ? 'LD' : (['LD', 'REC', 'SE'].includes(rawLocation) ? rawLocation : 'LD');
-      const rawExpenseType = row.expense_type ?? row.expenseType;
-      const expenseType = ['fixa', 'variavel'].includes(rawExpenseType)
-        ? rawExpenseType
-        : (row.category === 'fixas' ? 'fixa' : 'variavel');
+
+      const rawExpenseType =
+        row.expense_type ??
+        row.expenseType ??
+        row.type ??
+        row.tipo ??
+        row.bill_type ??
+        (typeof row.is_fixed === 'boolean' ? row.is_fixed : undefined);
+      const fallbackMap = this._readBillExpenseTypesMap();
+      const mappedFromRow = this._normalizeExpenseType(rawExpenseType);
+      const mappedFromExtra = this._normalizeExpenseType(extra.expenseType);
+      const mappedFromFallback = row.id ? this._normalizeExpenseType(fallbackMap[String(row.id)]) : null;
+      const category = row.category ?? row.category_id ?? row.categoryId ?? extra.category ?? 'outros';
+      const expenseType =
+        mappedFromRow ||
+        mappedFromExtra ||
+        mappedFromFallback ||
+        (category === 'fixas' ? 'fixa' : 'variavel');
+
       const dueDay = Number(row.due_day ?? row.dueDay) || (dueDate && dueDate.includes('-') ? parseInt(dueDate.split('-')[2], 10) : 1);
-      const invoiceNumber = String(row.invoice_number ?? row.invoiceNumber ?? '').trim();
-      const documentNumber = String(row.document_number ?? row.documentNumber ?? '').trim();
-      const status = row.status || 'pendente';
+      const invoiceNumber = String(row.invoice_number ?? row.invoiceNumber ?? row.nf_number ?? row.nf ?? extra.invoiceNumber ?? '').trim();
+      const documentNumber = String(row.document_number ?? row.documentNumber ?? row.doc_number ?? row.doc ?? extra.documentNumber ?? '').trim();
+      const status = row.status ?? extra.status ?? 'pendente';
+      const rawPaymentDate = row.payment_date ?? row.paymentDate ?? row.paid_at ?? extra.paymentDate;
+      const paymentDate = this._normalizeDateValue(rawPaymentDate);
+      const paymentMethod = row.payment_method ?? row.paymentMethod ?? extra.paymentMethod ?? 'pix';
+      const notes = String(row.notes ?? row.observacoes ?? row.obs ?? extra.notes ?? '').trim();
+      const portalRubrica = String(row.portal_rubrica ?? row.portalRubrica ?? extra.portalRubrica ?? '').trim();
 
       return {
         id: String(row.id),
@@ -106,11 +296,12 @@
         invoiceNumber,
         documentNumber,
         amount: Number(row.amount) || 0,
-        category: row.category || 'outros',
+        category,
+        portalRubrica,
         status,
-        paymentMethod: row.payment_method ?? row.paymentMethod ?? 'pix',
+        paymentMethod,
         invoiceStatus: row.invoice_status ?? row.invoiceStatus ?? ((invoiceNumber || documentNumber) ? 'recebida' : 'aguardando'),
-        notes: String(row.notes || '').trim(),
+        notes,
         paymentDate: status === 'pago' ? paymentDate : null,
         createdAt: row.created_at ?? row.createdAt ?? new Date().toISOString(),
         updatedAt: row.updated_at ?? row.updatedAt ?? new Date().toISOString()
@@ -153,6 +344,7 @@
           document_number: documentNumber,
           amount: Number(billData.amount) || 0,
           category: billData.category || 'outros',
+          portal_rubrica: String(billData.portalRubrica || '').trim(),
           status: finalStatus,
           payment_method: billData.paymentMethod || 'pix',
           invoice_status: billData.invoiceStatus || ((invoiceNumber || documentNumber) ? 'recebida' : 'aguardando'),
@@ -188,6 +380,7 @@
       if (billData.paymentMethod !== undefined) payload.payment_method = billData.paymentMethod || 'pix';
       if (billData.invoiceStatus !== undefined) payload.invoice_status = billData.invoiceStatus;
       if (billData.notes !== undefined) payload.notes = String(billData.notes || '').trim();
+      if (billData.portalRubrica !== undefined) payload.portal_rubrica = String(billData.portalRubrica || '').trim();
 
       if (billData.status !== undefined) {
         payload.status = billData.status;
@@ -308,9 +501,23 @@
      */
     async _executeWriteWithColumnFallback(execFn, initialPayload) {
       const payload = { ...initialPayload };
-      const triedCamelRemaps = new Set();
+      const triedRemaps = new Set();
+      const aliasChains = {
+        expense_type: ['expenseType', 'type', 'tipo', 'bill_type', 'is_fixed'],
+        expenseType: ['type', 'tipo', 'bill_type', 'is_fixed'],
+        type: ['tipo', 'bill_type', 'is_fixed'],
+        tipo: ['bill_type', 'is_fixed'],
+        bill_type: ['is_fixed'],
+        category: ['category_id', 'categoryId'],
+        category_id: ['categoryId'],
+        invoice_number: ['invoiceNumber', 'nf_number', 'nf'],
+        document_number: ['documentNumber', 'doc_number', 'doc'],
+        payment_date: ['paymentDate', 'paid_at'],
+        notes: ['observacoes', 'obs'],
+        location: ['unit', 'unidade', 'local']
+      };
 
-      for (let attempt = 0; attempt < 12; attempt++) {
+      for (let attempt = 0; attempt < 16; attempt++) {
         const result = await this._query(() => execFn(payload));
         if (!result.error) {
           return result;
@@ -321,14 +528,25 @@
           return result;
         }
 
-        const camelKey = this._snakeToCamel(missingCol);
         const val = payload[missingCol];
         delete payload[missingCol];
 
-        // Se era snake_case e ainda não tentamos sua versão camelCase, tenta o equivalente camelCase
-        if (camelKey !== missingCol && !triedCamelRemaps.has(camelKey) && !(camelKey in payload)) {
-          triedCamelRemaps.add(camelKey);
-          payload[camelKey] = val;
+        // Tenta aliases conhecidos (ex: expense_type -> expenseType -> type -> tipo -> is_fixed)
+        const candidates = [];
+        if (aliasChains[missingCol]) {
+          candidates.push(...aliasChains[missingCol]);
+        }
+        const camelKey = this._snakeToCamel(missingCol);
+        if (camelKey !== missingCol && !candidates.includes(camelKey)) {
+          candidates.unshift(camelKey);
+        }
+
+        for (const nextKey of candidates) {
+          if (!triedRemaps.has(nextKey) && !(nextKey in payload)) {
+            triedRemaps.add(nextKey);
+            payload[nextKey] = nextKey === 'is_fixed' ? this._normalizeExpenseType(val) === 'fixa' : val;
+            break;
+          }
         }
       }
 
@@ -442,7 +660,7 @@
           throw new Error(error.message || 'Erro ao gravar despesa no Supabase.');
         }
 
-        const savedBill = this._mapRowToBill(data);
+        const savedBill = await this._applyMissingColumnsFallback(this._mapRowToBill(data), data, billData);
         const cached = this._getStoredBills();
         const idx = cached.findIndex((b) => String(b.id) === String(savedBill.id));
         if (idx !== -1) cached[idx] = savedBill;
@@ -499,7 +717,7 @@
           throw new Error(error.message || 'Erro ao atualizar despesa no Supabase.');
         }
 
-        const savedBill = this._mapRowToBill(data);
+        const savedBill = await this._applyMissingColumnsFallback(this._mapRowToBill(data), data, updates);
         const cached = this._getStoredBills();
         const idx = cached.findIndex((b) => String(b.id) === String(savedBill.id));
         if (idx !== -1) cached[idx] = savedBill;
@@ -2060,6 +2278,80 @@
         await this._persistPortalExpenses(list);
       }
       return { added, all: list };
+    }
+
+    /**
+     * Sincroniza automaticamente uma conta cadastrada/editada com o módulo Portal Extrajudicial (TJSP)
+     * quando uma rubrica TJSP (`portalRubrica`) for selecionada no formulário de despesa
+     * @param {Object} bill
+     * @returns {Promise<{ action: 'upserted'|'removed'|'noop', entry: Object|null, all: Array<Object> }>}
+     */
+    async syncBillToPortalExtrajudicial(bill) {
+      if (!bill || !bill.id) {
+        return { action: 'noop', entry: null, all: await this.getPortalExpenses() };
+      }
+
+      const list = [...(await this.getPortalExpenses())];
+      const rubricaId = String(bill.portalRubrica || '').trim();
+      const idx = list.findIndex((i) => i.sourceBillId && String(i.sourceBillId) === String(bill.id));
+
+      if (!rubricaId) {
+        // Se o usuário removeu a rubrica e o lançamento ainda estava pendente, remove do controle do Portal
+        if (idx !== -1 && (list[idx].portalStatus || 'pendente') === 'pendente') {
+          list.splice(idx, 1);
+          await this._persistPortalExpenses(list);
+          return { action: 'removed', entry: null, all: list };
+        }
+        return { action: 'noop', entry: null, all: list };
+      }
+
+      const nowISO = new Date().toISOString();
+      const expenseDate = this._normalizeDateValue(bill.paymentDate || bill.dueDate) || window.AppConfig.utils.toISODateString();
+      const competence = this.getPeriodKey(bill.dueDate || expenseDate) || this.getPeriodKey(new Date().getFullYear(), new Date().getMonth());
+      const invoiceNumber = String(bill.invoiceNumber || bill.documentNumber || '').trim();
+      const documentType = bill.invoiceNumber ? 'NF-e' : (bill.documentNumber ? 'Fatura' : 'NF-e');
+
+      let savedEntry;
+      if (idx !== -1) {
+        savedEntry = {
+          ...list[idx],
+          competence,
+          expenseDate,
+          description: String(bill.description || '').trim(),
+          rubricaId,
+          amount: Number(bill.amount) || 0,
+          invoiceNumber,
+          documentType: list[idx].documentType || documentType,
+          location: bill.location === 'CG' ? 'LD' : (bill.location || 'LD'),
+          notes: String(bill.notes || '').trim(),
+          updatedAt: nowISO
+        };
+        list[idx] = savedEntry;
+      } else {
+        savedEntry = {
+          id: 'ptjsp_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6),
+          competence,
+          expenseDate,
+          description: String(bill.description || '').trim(),
+          supplier: '',
+          rubricaId,
+          amount: Number(bill.amount) || 0,
+          invoiceNumber,
+          documentType,
+          portalStatus: 'pendente',
+          launchedAt: null,
+          protocolNumber: '',
+          sourceBillId: String(bill.id),
+          location: bill.location === 'CG' ? 'LD' : (bill.location || 'LD'),
+          notes: String(bill.notes || '').trim(),
+          createdAt: nowISO,
+          updatedAt: nowISO
+        };
+        list.unshift(savedEntry);
+      }
+
+      await this._persistPortalExpenses(list);
+      return { action: 'upserted', entry: savedEntry, all: list };
     }
 
     _readLocalPortalMeta() {

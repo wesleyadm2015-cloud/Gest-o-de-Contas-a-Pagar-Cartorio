@@ -2896,6 +2896,21 @@
           </div>
         </div>
 
+        <!-- Categoria / Rubrica do Portal Extrajudicial (TJSP) -->
+        <div>
+          <label for="bill-portal-rubrica" class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+            <i data-lucide="landmark" class="w-3.5 h-3.5 text-indigo-600"></i>
+            <span>Categoria Portal Extrajudicial (TJSP)</span>
+          </label>
+          <select
+            id="bill-portal-rubrica"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus-ring font-medium"
+          >
+            <option value="">Não incluir no Portal Extrajudicial</option>
+          </select>
+          <span class="text-[11px] text-slate-400 mt-1 block">Ao selecionar uma rubrica TJSP, esta despesa é incluída automaticamente no controle do Portal Extrajudicial</span>
+        </div>
+
         <!-- Status e Data de Pagamento (Ambos Editáveis) -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
@@ -3733,16 +3748,16 @@
   <!-- ========================================================================= -->
   <!-- SCRIPTS DA APLICAÇÃO (CARREGADOS NA ORDEM DE DEPENDÊNCIA)                 -->
   <!-- ========================================================================= -->
-  <script src="./js/supabaseConfig.js?v=20261201_closed_periods"></script>
-  <script src="./js/authService.js?v=20261201_closed_periods"></script>
-  <script src="./js/config.js?v=20261201_closed_periods"></script>
-  <script src="./js/mockData.js?v=20261201_closed_periods"></script>
-  <script src="./js/storage.js?v=20261201_closed_periods"></script>
-  <script src="./js/billService.js?v=20261201_closed_periods"></script>
-  <script src="./js/chartService.js?v=20261201_closed_periods"></script>
-  <script src="./js/exportService.js?v=20261201_closed_periods"></script>
-  <script src="./js/ui.js?v=20261201_closed_periods"></script>
-  <script src="./js/app.js?v=20261201_closed_periods"></script>
+  <script src="./js/supabaseConfig.js?v=20261201_bill_portal_cat"></script>
+  <script src="./js/authService.js?v=20261201_bill_portal_cat"></script>
+  <script src="./js/config.js?v=20261201_bill_portal_cat"></script>
+  <script src="./js/mockData.js?v=20261201_bill_portal_cat"></script>
+  <script src="./js/storage.js?v=20261201_bill_portal_cat"></script>
+  <script src="./js/billService.js?v=20261201_bill_portal_cat"></script>
+  <script src="./js/chartService.js?v=20261201_bill_portal_cat"></script>
+  <script src="./js/exportService.js?v=20261201_bill_portal_cat"></script>
+  <script src="./js/ui.js?v=20261201_bill_portal_cat"></script>
+  <script src="./js/app.js?v=20261201_bill_portal_cat"></script>
 
 </body>
 </html>

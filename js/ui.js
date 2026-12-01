@@ -1061,8 +1061,19 @@
         const locationSelect = document.getElementById('bill-location');
         if (locationSelect) locationSelect.value = bill.location === 'CG' ? 'LD' : (bill.location || 'LD');
         const expenseTypeSelect = document.getElementById('bill-expense-type');
-        if (expenseTypeSelect) expenseTypeSelect.value = bill.expenseType || 'fixa';
-        document.getElementById('bill-category').value = bill.category || (Object.keys(window.AppConfig.CATEGORIES || {})[0] || '');
+        if (expenseTypeSelect) expenseTypeSelect.value = bill.expenseType === 'fixa' ? 'fixa' : 'variavel';
+        const catSelect = document.getElementById('bill-category');
+        if (catSelect) {
+          const desiredCat = String(bill.category || '').trim();
+          const opts = Array.from(catSelect.options || []);
+          const exactOpt = opts.find((o) => o.value === desiredCat);
+          const cleanDesired = desiredCat.toLowerCase().replace(/^cat_/, '');
+          const fuzzyOpt =
+            exactOpt ||
+            opts.find((o) => o.value.toLowerCase().replace(/^cat_/, '') === cleanDesired) ||
+            opts.find((o) => o.textContent.trim().toLowerCase() === desiredCat.toLowerCase());
+          catSelect.value = fuzzyOpt ? fuzzyOpt.value : (opts[0]?.value || '');
+        }
         const paymentMethodSelect = document.getElementById('bill-payment-method');
         if (paymentMethodSelect) paymentMethodSelect.value = bill.paymentMethod || 'pix';
         const invoiceSelect = document.getElementById('bill-invoice-status');
@@ -1073,6 +1084,18 @@
         const paymentDateInput = document.getElementById('bill-payment-date');
         if (paymentDateInput) {
           paymentDateInput.value = bill.paymentDate || '';
+        }
+
+        const portalRubricaSelect = document.getElementById('bill-portal-rubrica');
+        if (portalRubricaSelect) {
+          let linkedRubrica = String(bill.portalRubrica || '').trim();
+          if (!linkedRubrica && window.App && Array.isArray(window.App.allPortalExpenses)) {
+            const linked = window.App.allPortalExpenses.find(
+              (p) => p.sourceBillId && String(p.sourceBillId) === String(bill.id)
+            );
+            if (linked && linked.rubricaId) linkedRubrica = linked.rubricaId;
+          }
+          portalRubricaSelect.value = linkedRubrica;
         }
       } else {
         modalTitle.textContent = 'Nova Conta / Despesa';
@@ -1095,6 +1118,10 @@
         const paymentDateInput = document.getElementById('bill-payment-date');
         if (paymentDateInput) {
           paymentDateInput.value = '';
+        }
+        const portalRubricaSelect = document.getElementById('bill-portal-rubrica');
+        if (portalRubricaSelect) {
+          portalRubricaSelect.value = '';
         }
       }
 
@@ -1389,6 +1416,9 @@
           reportCatSelect.value = currentVal;
         }
       }
+
+      // Garante população das rubricas do Portal Extrajudicial (TJSP) no modal de conta e no modal do Portal
+      this.populatePortalRubricaSelect();
     }
 
     /**
@@ -3436,13 +3466,10 @@
     // =========================================================================
 
     populatePortalRubricaSelect() {
-      const select = document.getElementById('portal-expense-rubrica');
-      if (!select) return;
       const groups = window.AppConfig.PORTAL_TJSP_GROUPS || {};
       const rubricas = window.AppConfig.PORTAL_TJSP_RUBRICAS || [];
-      const currentVal = select.value;
 
-      const html = Object.values(groups)
+      const optgroupsHtml = Object.values(groups)
         .map((g) => {
           const items = rubricas.filter((r) => r.group === g.id);
           if (items.length === 0) return '';
@@ -3451,9 +3478,22 @@
         })
         .join('');
 
-      select.innerHTML = html;
-      if (currentVal && rubricas.some((r) => r.id === currentVal)) {
-        select.value = currentVal;
+      const portalSelect = document.getElementById('portal-expense-rubrica');
+      if (portalSelect) {
+        const currentVal = portalSelect.value;
+        portalSelect.innerHTML = optgroupsHtml;
+        if (currentVal && rubricas.some((r) => r.id === currentVal)) {
+          portalSelect.value = currentVal;
+        }
+      }
+
+      const billPortalSelect = document.getElementById('bill-portal-rubrica');
+      if (billPortalSelect) {
+        const currentVal = billPortalSelect.value;
+        billPortalSelect.innerHTML = `<option value="">Não incluir no Portal Extrajudicial</option>${optgroupsHtml}`;
+        if (currentVal && rubricas.some((r) => r.id === currentVal)) {
+          billPortalSelect.value = currentVal;
+        }
       }
     }
 
