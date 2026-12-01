@@ -201,9 +201,21 @@
       const invoiceFilter = filters.invoiceStatus || 'todos';
 
       return enriched.filter((bill) => {
-        // Filtro de Período normal: compara bill.dueDate com o período selecionado
-        if (!this.isDateInPeriod(bill.dueDate, period, filters.customStart, filters.customEnd, targetYear, targetMonth)) {
-          return false;
+        // 1. Filtro por Data Específica Digitada (Data do Pagamento ou Vencimento)
+        if (filters.specificDate) {
+          if (bill.paymentDate !== filters.specificDate && bill.dueDate !== filters.specificDate) {
+            return false;
+          }
+        } else {
+          // Filtro de Período normal: compara bill.dueDate com o período selecionado
+          // Se a filtragem/ordenação ativa for por Data de Pagamento e a conta possuir paymentDate, avalia a paymentDate
+          const dateToCheck = (filters.sortBy && filters.sortBy.startsWith('paymentDate') && bill.paymentDate)
+            ? bill.paymentDate
+            : bill.dueDate;
+
+          if (!this.isDateInPeriod(dateToCheck, period, filters.customStart, filters.customEnd, targetYear, targetMonth)) {
+            return false;
+          }
         }
 
         // Filtro de Status
@@ -225,8 +237,22 @@
         }
 
         // Filtro de Categoria
-        if (categoryFilter !== 'todos' && bill.category !== categoryFilter) {
-          return false;
+        if (categoryFilter !== 'todos') {
+          const tCat = String(categoryFilter).toLowerCase().trim();
+          const tClean = tCat.replace(/^cat_/, '');
+          const bCat = String(bill.category || '').toLowerCase().trim();
+          const bCatClean = bCat.replace(/^cat_/, '');
+          const bId = String(bill.categoryMeta?.id || '').toLowerCase().trim();
+          const bIdClean = bId.replace(/^cat_/, '');
+          const bLabel = String(bill.categoryMeta?.label || '').toLowerCase().trim();
+
+          const matchesCat = (bCat === tCat) ||
+            (bCatClean === tClean) ||
+            (bId === tCat) ||
+            (bIdClean === tClean) ||
+            (bLabel === tCat);
+
+          if (!matchesCat) return false;
         }
 
         // Filtro de Método de Pagamento
@@ -262,16 +288,115 @@
     }
 
     /**
+     * Retorna contas filtradas EXCLUSIVAMENTE por categoria, data inicial e data final para extração de relatório independente
+     * @param {Array<Object>} bills
+     * @param {Object} params { category, categoryLabel, startDate, endDate, status }
+     * @returns {Array<Object>}
+     */
+    getBillsForCategoryReport(bills, params = {}) {
+      const category = (params.category || '').trim();
+      const startDate = params.startDate || null;
+      const endDate = params.endDate || null;
+      const status = params.status || 'todos';
+
+      // Se não houver categoria selecionada ou for 'todas', não traz lançamentos indiscriminados
+      if (!category || category === 'todas') {
+        return [];
+      }
+
+      let targetYear = null;
+      let targetMonth = null;
+      if (startDate) {
+        const parts = startDate.split('-');
+        targetYear = parseInt(parts[0], 10);
+        targetMonth = parseInt(parts[1], 10) - 1;
+      }
+
+      const enriched = this.enrichBills(bills, { targetYear, targetMonth });
+
+      const targetCat = category.toLowerCase().trim();
+      const targetLabel = (params.categoryLabel || '').toLowerCase().trim();
+      const targetClean = targetCat.replace(/^cat_/, '');
+
+      return enriched.filter((bill) => {
+        // 1. FILTRO ESTRITO DA CATEGORIA SELECIONADA
+        const bCat = (bill.category || '').toLowerCase().trim();
+        const bCatClean = bCat.replace(/^cat_/, '');
+        const bLabel = (bill.categoryMeta?.label || '').toLowerCase().trim();
+        const bId = (bill.categoryMeta?.id || '').toLowerCase().trim();
+        const bIdClean = bId.replace(/^cat_/, '');
+
+        const matchesCat = Boolean(
+          (targetCat && bCat === targetCat) ||
+          (targetClean && bCatClean === targetClean) ||
+          (targetCat && bId === targetCat) ||
+          (targetClean && bIdClean === targetClean) ||
+          (targetLabel && bLabel && (bLabel === targetLabel || bLabel.includes(targetLabel) || targetLabel.includes(bLabel)))
+        );
+
+        if (!matchesCat) {
+          return false;
+        }
+
+        // 2. FILTRO DE STATUS (se especificado)
+        if (status !== 'todos' && bill.effectiveStatus !== status) {
+          return false;
+        }
+
+        // 3. FILTRO ESTRITO DO PERÍODO SELECIONADO (DATA INICIAL E DATA FINAL)
+        // A data de referência relevante da despesa deve estar dentro do intervalo
+        const refPaymentDate = bill.paymentDate || null;
+        const refDueDate = bill.dueDate || null;
+        const mainRefDate = (bill.effectiveStatus === 'pago' && refPaymentDate) ? refPaymentDate : refDueDate;
+
+        if (!mainRefDate && !refDueDate && !refPaymentDate) {
+          return false;
+        }
+
+        const isMainInPeriod = Boolean(mainRefDate && (!startDate || mainRefDate >= startDate) && (!endDate || mainRefDate <= endDate));
+        const isDueInPeriod = Boolean(refDueDate && (!startDate || refDueDate >= startDate) && (!endDate || refDueDate <= endDate));
+        const isPaymentInPeriod = Boolean(refPaymentDate && (!startDate || refPaymentDate >= startDate) && (!endDate || refPaymentDate <= endDate));
+
+        if (!isMainInPeriod && !isDueInPeriod && !isPaymentInPeriod) {
+          return false;
+        }
+
+        return true;
+      });
+    }
+
+    /**
      * Ordena a lista de contas
      * @param {Array<Object>} bills
      * @param {string} sortBy
      * @returns {Array<Object>}
      */
-    sortBills(bills, sortBy = 'dueDate_asc') {
+    sortBills(bills, sortBy = 'paymentDate_desc') {
       const cloned = [...bills];
+      if (!sortBy || sortBy.startsWith('date_') || sortBy.startsWith('select_')) {
+        sortBy = 'paymentDate_desc';
+      }
 
       return cloned.sort((a, b) => {
         switch (sortBy) {
+          case 'paymentDate_desc': {
+            const hasPayA = !!a.paymentDate;
+            const hasPayB = !!b.paymentDate;
+            if (hasPayA && !hasPayB) return -1;
+            if (!hasPayA && hasPayB) return 1;
+            const dateA = a.paymentDate || a.dueDate;
+            const dateB = b.paymentDate || b.dueDate;
+            return new Date(dateB).getTime() - new Date(dateA).getTime();
+          }
+          case 'paymentDate_asc': {
+            const hasPayA = !!a.paymentDate;
+            const hasPayB = !!b.paymentDate;
+            if (hasPayA && !hasPayB) return -1;
+            if (!hasPayA && hasPayB) return 1;
+            const dateA = a.paymentDate || a.dueDate;
+            const dateB = b.paymentDate || b.dueDate;
+            return new Date(dateA).getTime() - new Date(dateB).getTime();
+          }
           case 'dueDate_asc':
             return new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime();
           case 'dueDate_desc':
@@ -319,7 +444,8 @@
           overdueCount++;
           overdueTotal += b.amount;
         }
-        if (b.dueDate === todayISO) {
+        const effectiveISO = b.effectiveISO || (b.effectiveDueDate ? window.AppConfig.utils.toISODateString(b.effectiveDueDate) : b.dueDate);
+        if (effectiveISO === todayISO) {
           dueTodayTotal += b.amount;
           if (b.effectiveStatus !== 'pago') {
             dueTodayPendingCount++;
@@ -579,10 +705,12 @@
     }
 
     /**
-     * Retorna contas pendentes que vencem em exatamente N dias úteis de antecedência (ex: 2 dias úteis)
-     * Considera feriados cadastrados e prorrogação de finais de semana
+     * Retorna contas pendentes com vencimento em até N dias úteis de antecedência (ex: 2 dias úteis)
+     * Regra Cartorária Oficial: O Cadastro de Feriados e Calendário Cartorário define os dias úteis.
+     * Feriados cadastrados NÃO são considerados dias úteis, tanto na prorrogação do vencimento
+     * efetivo quanto na contagem regressiva dos 2 dias úteis de antecedência do lembrete.
      * @param {Array<Object>} bills
-     * @param {number|null} maxBusinessDays Se nulo, utiliza a parametrização do sistema
+     * @param {number|null} maxBusinessDays Se nulo, utiliza a parametrização do sistema (padrão: 2)
      * @returns {Array<Object>}
      */
     getBillsDueInBusinessDays(bills, maxBusinessDays = null) {
@@ -593,8 +721,6 @@
       const today = this.getTodayNormalized();
       const todayISO = window.AppConfig.utils.toISODateString(today);
       const enriched = this.enrichBills(bills);
-      const targetDate = window.AppConfig.utils.addBusinessDays(today, advanceDays);
-      const targetISO = window.AppConfig.utils.toISODateString(targetDate);
 
       return enriched
         .filter((bill) => {
@@ -604,8 +730,14 @@
           const effectiveDueDate = bill.effectiveDueDate || window.AppConfig.utils.getEffectiveBusinessDueDate(bill.dueDate);
           const effectiveISO = bill.effectiveISO || window.AppConfig.utils.toISODateString(effectiveDueDate);
 
-          // Apenas contas com vencimento em exatamente N dias úteis (2 dias úteis)
-          return effectiveISO === targetISO;
+          // Não inclui contas já vencidas (já ultrapassaram o vencimento efetivo)
+          if (effectiveISO < todayISO) return false;
+
+          // Calcula a distância em dias úteis entre hoje e o vencimento efetivo (descontando feriados cadastrados e fins de semana)
+          const bDays = window.AppConfig.utils.getBusinessDaysDiff(todayISO, effectiveISO);
+
+          // Contas com vencimento em até N dias úteis de antecedência (ex: 2 dias úteis, 1 dia útil ou hoje)
+          return bDays >= 0 && bDays <= advanceDays;
         })
         .map((bill) => {
           const effectiveDueDate = bill.effectiveDueDate || window.AppConfig.utils.getEffectiveBusinessDueDate(bill.dueDate);

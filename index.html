@@ -46,55 +46,307 @@
   <!-- Lucide Icons CDN -->
   <script src="https://unpkg.com/lucide@latest"></script>
 
+  <!-- Supabase JS CDN (SDK Oficial v2) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
   <!-- Chart.js CDN -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
+  <!-- jsPDF & AutoTable CDN (Geração Profissional de PDF Vetorial A4) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+
   <!-- Estilos Customizados -->
-  <link rel="stylesheet" href="./css/custom.css" />
+  <link rel="stylesheet" href="./css/custom.css?v=20261130_auth" />
 </head>
 <body class="bg-emerald-50/60 dark:bg-[#071912] text-slate-800 dark:text-slate-100 min-h-full flex flex-col font-sans antialiased transition-colors">
 
   <!-- ========================================================================= -->
-  <!-- HEADER / BARRA SUPERIOR (LOGO À ESQUERDA & TÍTULO GERENCIAMENTO DE CONTAS A PAGAR) -->
+  <!-- TELA DE AUTENTICAÇÃO EM TELA CHEIA (BLOQUEIO TOTAL SEM LOGIN)            -->
   <!-- ========================================================================= -->
-  <header class="sticky top-0 z-30 bg-white/95 dark:bg-[#0c241b]/95 backdrop-blur-md border-b border-emerald-100 dark:border-emerald-900/60 shadow-xs">
-    <div class="w-full px-3 sm:px-6 lg:px-8 py-2 sm:py-2.5 flex flex-col md:flex-row items-center justify-between gap-2.5 sm:gap-4">
+  <div
+    id="auth-screen"
+    class="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-gradient-to-br from-emerald-950 via-[#072418] to-slate-950 backdrop-blur-xl overflow-y-auto"
+  >
+    <div class="w-full max-w-md bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-3xl shadow-2xl border border-emerald-400/20 p-6 sm:p-8 animate-auth-in my-auto relative">
       
-      <!-- Lado Esquerdo: Logo Oficial do Cartório (2º Oficial de São José dos Campos) -->
-      <div class="flex items-center gap-3 shrink-0">
-        <a
-          href="#"
-          class="group flex items-center transition-transform hover:scale-[1.01] active:scale-[0.99]"
-          title="2º Oficial - Registro de Imóveis, Títulos e Documentos e Civil de Pessoa Jurídica de São José dos Campos"
-        >
+      <!-- Cabeçalho Institucional do Cartório -->
+      <div class="text-center mb-6">
+        <div class="inline-block p-2 rounded-2xl bg-white dark:bg-slate-800 shadow-md border border-emerald-100 dark:border-emerald-900/60 mb-3.5">
           <img
             src="./assets/logo-2oficial.png"
-            alt="2º Oficial - Registro de Imóveis, Títulos e Documentos e Civil de Pessoa Jurídica de São José dos Campos"
-            class="header-cartorio-logo h-12 sm:h-14 md:h-16 lg:h-18 w-auto max-w-[280px] sm:max-w-[380px] md:max-w-[460px] object-contain rounded-xl shadow-md border border-emerald-950/20 transition-all duration-200 group-hover:shadow-lg"
+            alt="2º Oficial de Imóveis de São José dos Campos"
+            class="h-14 sm:h-16 w-auto max-w-[260px] object-contain mx-auto"
           />
-        </a>
-      </div>
-
-      <!-- Centro: Título Principal do Sistema -->
-      <div class="flex-1 flex flex-col items-center justify-center text-center px-2">
-        <h1 class="text-base sm:text-lg md:text-xl lg:text-2xl font-black uppercase tracking-wider text-emerald-950 dark:text-emerald-100 leading-tight">
-          GERENCIAMENTO DE CONTAS A PAGAR
-        </h1>
-        <p class="text-[10px] sm:text-xs font-bold text-emerald-700 dark:text-emerald-400 tracking-wider uppercase mt-0.5">
-          2º Oficial de São José dos Campos • Painel de Controle Financeiro
+        </div>
+        <h2 class="text-base sm:text-lg font-black uppercase tracking-wider text-emerald-950 dark:text-emerald-100 leading-tight">
+          SISTEMA DE GESTÃO FINANCEIRA
+        </h2>
+        <p class="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 tracking-wider uppercase mt-1">
+          2º Registro de Imóveis de São José dos Campos
         </p>
       </div>
 
-      <!-- Lado Direito: Identificador Institucional para Balanço Visual -->
-      <div class="hidden md:flex items-center justify-end shrink-0">
-        <div class="px-3.5 py-1.5 rounded-xl bg-emerald-100/70 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900/60 text-right">
-          <span class="text-[10px] uppercase font-bold text-emerald-800 dark:text-emerald-300 block tracking-wider leading-none">Exercício 2026</span>
-          <span class="text-xs font-black text-emerald-950 dark:text-emerald-100 mt-1 block leading-none">Painel Financeiro</span>
+      <!-- VISTA 1: FORMULÁRIO DE LOGIN -->
+      <div id="view-login" class="space-y-4">
+        <div class="text-center pb-2 border-b border-slate-100 dark:border-slate-800">
+          <h3 class="text-sm font-bold text-slate-800 dark:text-slate-200">Acesso Restrito ao Sistema</h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">Informe suas credenciais corporativas para entrar</p>
+        </div>
+
+        <!-- Banner de Alerta de Erro -->
+        <div id="login-alert" class="hidden p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-2">
+          <i data-lucide="alert-circle" class="w-4 h-4 shrink-0 text-rose-600"></i>
+          <span id="login-alert-text">Credenciais inválidas.</span>
+        </div>
+
+        <form id="form-login" class="space-y-3.5">
+          <div>
+            <label for="login-email" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
+              <i data-lucide="mail" class="w-3.5 h-3.5 text-emerald-600"></i>
+              <span>E-mail Corporativo *</span>
+            </label>
+            <input
+              type="email"
+              id="login-email"
+              required
+              autocomplete="email"
+              placeholder="exemplo@2oficialsjc.com.br"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none transition-all"
+            />
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label for="login-password" class="block text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                <i data-lucide="lock" class="w-3.5 h-3.5 text-emerald-600"></i>
+                <span>Senha de Acesso *</span>
+              </label>
+              <button
+                type="button"
+                id="btn-goto-forgot-password"
+                class="text-[11px] font-bold text-emerald-700 hover:text-emerald-800 dark:text-emerald-400 hover:underline cursor-pointer"
+              >
+                Esqueci minha senha
+              </button>
+            </div>
+            <div class="relative">
+              <input
+                type="password"
+                id="login-password"
+                required
+                autocomplete="current-password"
+                placeholder="••••••••"
+                class="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none transition-all"
+              />
+              <button
+                type="button"
+                id="btn-toggle-login-pass"
+                class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer p-0.5"
+                title="Mostrar/Ocultar Senha"
+              >
+                <i data-lucide="eye" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            id="btn-submit-login"
+            class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-emerald-600/20 transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer mt-2"
+          >
+            <i data-lucide="log-in" class="w-4 h-4"></i>
+            <span id="btn-submit-login-text">Entrar no Sistema</span>
+          </button>
+        </form>
+
+        <div class="pt-3 border-t border-slate-100 dark:border-slate-800 text-center">
+          <span class="text-[10px] text-slate-400 flex items-center justify-center gap-1">
+            <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-600"></i>
+            Ambiente Seguro • Autenticação Criptografada Supabase
+          </span>
         </div>
       </div>
 
+      <!-- VISTA 2: FORMULÁRIO DE ESQUECI MINHA SENHA -->
+      <div id="view-forgot-password" class="hidden space-y-4">
+        <div class="text-center pb-2 border-b border-slate-100 dark:border-slate-800">
+          <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 flex items-center justify-center mx-auto mb-2">
+            <i data-lucide="key-round" class="w-5 h-5"></i>
+          </div>
+          <h3 class="text-sm font-bold text-slate-800 dark:text-slate-200">Recuperação de Senha</h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">Informe seu e-mail para receber as instruções de redefinição</p>
+        </div>
+
+        <div id="forgot-alert" class="hidden p-3 rounded-xl text-xs font-semibold flex items-center gap-2">
+          <span id="forgot-alert-text"></span>
+        </div>
+
+        <form id="form-forgot-password" class="space-y-3.5">
+          <div>
+            <label for="forgot-email" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
+              <i data-lucide="mail" class="w-3.5 h-3.5 text-emerald-600"></i>
+              <span>Seu E-mail Cadastrado *</span>
+            </label>
+            <input
+              type="email"
+              id="forgot-email"
+              required
+              placeholder="exemplo@2oficialsjc.com.br"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+            />
+          </div>
+
+          <button
+            type="submit"
+            id="btn-submit-forgot"
+            class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm shadow-md transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <i data-lucide="send" class="w-4 h-4"></i>
+            <span id="btn-submit-forgot-text">Enviar Link de Recuperação</span>
+          </button>
+        </form>
+
+        <div class="text-center pt-2">
+          <button
+            type="button"
+            id="btn-back-to-login"
+            class="text-xs font-bold text-slate-600 hover:text-emerald-700 dark:text-slate-400 dark:hover:text-emerald-300 flex items-center justify-center gap-1 mx-auto cursor-pointer"
+          >
+            <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+            <span>Voltar para a tela de Login</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- VISTA 3: DEFINIR / CRIAR NOVA SENHA (DISPARADA PELO E-MAIL) -->
+      <div id="view-reset-password" class="hidden space-y-4">
+        <div class="text-center pb-2 border-b border-slate-100 dark:border-slate-800">
+          <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 flex items-center justify-center mx-auto mb-2">
+            <i data-lucide="shield-check" class="w-5 h-5"></i>
+          </div>
+          <h3 class="text-sm font-bold text-slate-800 dark:text-slate-200">Criar Nova Senha de Acesso</h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">Defina sua senha pessoal para ativar e desbloquear seu acesso</p>
+        </div>
+
+        <div id="reset-alert" class="hidden p-3 rounded-xl text-xs font-semibold flex items-center gap-2">
+          <span id="reset-alert-text"></span>
+        </div>
+
+        <form id="form-reset-password" class="space-y-3.5">
+          <div>
+            <label for="reset-new-password" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
+              <i data-lucide="lock" class="w-3.5 h-3.5 text-emerald-600"></i>
+              <span>Nova Senha * (Mínimo 6 caracteres)</span>
+            </label>
+            <input
+              type="password"
+              id="reset-new-password"
+              required
+              minlength="6"
+              placeholder="Digite sua nova senha"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label for="reset-confirm-password" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
+              <i data-lucide="check-check" class="w-3.5 h-3.5 text-emerald-600"></i>
+              <span>Confirmar Nova Senha *</span>
+            </label>
+            <input
+              type="password"
+              id="reset-confirm-password"
+              required
+              minlength="6"
+              placeholder="Repita sua nova senha"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+            />
+          </div>
+
+          <button
+            type="submit"
+            id="btn-submit-reset-pass"
+            class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-emerald-600/20 transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <i data-lucide="check" class="w-4 h-4"></i>
+            <span id="btn-submit-reset-text">Salvar Senha e Entrar</span>
+          </button>
+        </form>
+      </div>
+
     </div>
-  </header>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- WRAPPER DA APLICAÇÃO (BLOQUEADO E OCULTO ATÉ O LOGIN SER VALIDADO)       -->
+  <!-- ========================================================================= -->
+  <div id="app-wrapper" class="hidden min-h-screen flex flex-col">
+
+    <!-- ========================================================================= -->
+    <!-- HEADER / BARRA SUPERIOR (LOGO, TÍTULO, PERFIL DO USUÁRIO & SAIR)           -->
+    <!-- ========================================================================= -->
+    <header class="sticky top-0 z-30 bg-white/95 dark:bg-[#0c241b]/95 backdrop-blur-md border-b border-emerald-100 dark:border-emerald-900/60 shadow-xs">
+      <div class="w-full px-3 sm:px-6 lg:px-8 py-2 sm:py-2.5 flex flex-col md:flex-row items-center justify-between gap-2.5 sm:gap-4">
+        
+        <!-- Lado Esquerdo: Logo Oficial do Cartório (2º Oficial de São José dos Campos) -->
+        <div class="flex items-center gap-3 shrink-0">
+          <a
+            href="#"
+            class="group flex items-center transition-transform hover:scale-[1.01] active:scale-[0.99]"
+            title="2º Oficial - Registro de Imóveis, Títulos e Documentos e Civil de Pessoa Jurídica de São José dos Campos"
+          >
+            <img
+              src="./assets/logo-2oficial.png"
+              alt="2º Oficial - Registro de Imóveis, Títulos e Documentos e Civil de Pessoa Jurídica de São José dos Campos"
+              class="header-cartorio-logo h-12 sm:h-14 md:h-16 lg:h-18 w-auto max-w-[280px] sm:max-w-[380px] md:max-w-[460px] object-contain rounded-xl shadow-md border border-emerald-950/20 transition-all duration-200 group-hover:shadow-lg"
+            />
+          </a>
+        </div>
+
+        <!-- Centro: Título Principal do Sistema -->
+        <div class="flex-1 flex flex-col items-center justify-center text-center px-2">
+          <h1 class="text-base sm:text-lg md:text-xl lg:text-2xl font-black uppercase tracking-wider text-emerald-950 dark:text-emerald-100 leading-tight">
+            GERENCIAMENTO DE CONTAS A PAGAR
+          </h1>
+          <p class="text-[10px] sm:text-xs font-bold text-emerald-700 dark:text-emerald-400 tracking-wider uppercase mt-0.5">
+            2º Registro de Imóveis de São José dos Campos - Luiza Dias Seghese Fogolin
+          </p>
+        </div>
+
+        <!-- Lado Direito: Perfil do Usuário Logado e Ação de Sair (Logout) -->
+        <div id="header-user-profile" class="flex items-center gap-2.5 shrink-0">
+          <div class="flex items-center gap-2 pl-2 py-1 pr-2.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-900/60 shadow-2xs">
+            <div id="header-user-avatar" class="w-8 h-8 rounded-lg bg-emerald-600 text-white font-black text-xs flex items-center justify-center shrink-0 shadow-2xs uppercase">
+              U
+            </div>
+            <div class="flex flex-col text-left">
+              <div class="flex items-center gap-1.5">
+                <span id="header-user-name" class="text-xs font-bold text-slate-800 dark:text-slate-100 leading-none truncate max-w-[120px] sm:max-w-[160px]">
+                  Carregando...
+                </span>
+                <span id="header-user-role-badge" class="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+                  Operador
+                </span>
+              </div>
+              <span id="header-user-email" class="text-[10px] text-slate-400 dark:text-slate-500 leading-none mt-1 truncate max-w-[140px] sm:max-w-[180px]">
+                email@cartorio.com.br
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            id="btn-header-logout"
+            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 text-xs font-bold transition-all shadow-2xs active:scale-95 cursor-pointer"
+            title="Encerrar sessão com segurança"
+          >
+            <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Sair</span>
+          </button>
+        </div>
+
+      </div>
+    </header>
 
   <!-- ========================================================================= -->
   <!-- CONTEÚDO PRINCIPAL (LAYOUT EXPANDIDO DE TELA INTEIRA)                         -->
@@ -160,7 +412,7 @@
             Relatórios
           </span>
 
-          <!-- 1. Painel Geral & Gráficos -->
+          <!-- 1. Painel Geral e Gráficos -->
           <button
             type="button"
             id="sidebar-report-overview"
@@ -169,19 +421,7 @@
             title="Gráficos analíticos, balanço e cronograma"
           >
             <i data-lucide="pie-chart" class="w-4 h-4 text-indigo-500"></i>
-            <span>Painel de Gráficos & Relatórios</span>
-          </button>
-
-          <!-- 2. Demonstrativo Executivo -->
-          <button
-            type="button"
-            id="sidebar-report-statement"
-            class="sidebar-nav-item w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300"
-            data-report="statement"
-            title="Extrato executivo completo para impressão ou cópia"
-          >
-            <i data-lucide="file-text" class="w-4 h-4 text-rose-600"></i>
-            <span>Demonstrativo Executivo</span>
+            <span>Painel de Gráficos e Relatórios</span>
           </button>
         </div>
 
@@ -320,18 +560,6 @@
             >
               <i data-lucide="chevron-right" class="w-4 h-4"></i>
             </button>
-
-            <!-- Botão Extrair Relatório do Mês Selecionado -->
-            <button
-              type="button"
-              id="btn-extract-month-report-main"
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-all active:scale-95 cursor-pointer shrink-0 ml-1"
-              title="Extrair relatório detalhado com todas as despesas e saldos do mês selecionado"
-            >
-              <i data-lucide="file-text" class="w-4 h-4"></i>
-              <span class="hidden sm:inline">Extrair Relatório do Mês</span>
-              <span class="sm:hidden">Relatório</span>
-            </button>
           </div>
         </div>
       </div>
@@ -409,21 +637,6 @@
           </div>
         </div>
       </div>
-
-      <!-- Barra de Progresso Integrada (Compacta) -->
-      <div class="pt-1.5 border-t border-slate-100 dark:border-slate-800/80">
-        <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 mb-1">
-          <span class="font-semibold text-slate-700 dark:text-slate-300">Balanço de Pagamentos</span>
-          <span class="font-medium" id="kpi-progress-label">0% pago (R$ 0,00 de R$ 0,00)</span>
-        </div>
-        <div class="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
-          <div
-            id="kpi-progress-bar"
-            class="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full transition-all duration-700"
-            style="width: 0%"
-          ></div>
-        </div>
-      </div>
     </section>
 
     <!-- ======================================================================= -->
@@ -481,41 +694,89 @@
             </select>
           </div>
 
-          <!-- Ordenação -->
-          <div class="w-full sm:w-auto min-w-[165px]">
-            <select
-              id="sort-by"
-              class="w-full py-1.5 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 focus-ring font-medium cursor-pointer"
+          <!-- Filtro para Digitar Data do Pagamento -->
+          <div id="filter-date-container" class="w-full sm:w-auto h-8 flex items-center gap-1.5 rounded-lg px-2.5 shadow-2xs cursor-text" onclick="document.getElementById('filter-typed-payment-date')?.focus()">
+            <i data-lucide="calendar" class="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0"></i>
+            <span class="text-xs font-semibold whitespace-nowrap">Data Pgto:</span>
+            <input
+              type="text"
+              id="filter-typed-payment-date"
+              inputmode="numeric"
+              maxlength="10"
+              placeholder="DD/MM/AAAA"
+              class="w-24 bg-transparent border-none text-xs font-bold outline-none focus:outline-none focus:ring-0 p-0 tabular-nums cursor-text"
+              title="Digite a data para filtrar (ex: 28/11/2026)"
+            />
+            <button
+              type="button"
+              id="btn-clear-typed-payment-date"
+              class="hidden text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 p-0.5 ml-0.5 transition-colors cursor-pointer"
+              title="Limpar filtro de data"
             >
-              <option value="dueDate_asc">Vencimento (Próximo)</option>
-              <option value="dueDate_desc">Vencimento (Distante)</option>
-              <option value="amount_desc">Maior Valor (R$)</option>
-              <option value="amount_asc">Menor Valor (R$)</option>
-              <option value="description_asc">Descrição (A-Z)</option>
+              <i data-lucide="x" class="w-3 h-3"></i>
+            </button>
+          </div>
+
+
+          <!-- Filtro por Categoria (Dropdown com todas as categorias) -->
+          <div class="w-full sm:w-auto min-w-[170px]">
+            <select
+              id="filter-category-select"
+              class="w-full py-1.5 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-emerald-300 dark:border-emerald-800 text-xs text-slate-800 dark:text-slate-100 font-semibold focus-ring cursor-pointer"
+              title="Filtrar por Categoria"
+            >
+              <option value="todos">🏷️ Categoria: Todas</option>
+              <!-- Preenchido dinamicamente com todas as categorias -->
             </select>
           </div>
 
-          <!-- Botões de Ação Rápida (Exportar PDF & Exportar CSV) -->
-          <div class="flex items-center gap-1.5 shrink-0 w-full sm:w-auto justify-end">
+          <!-- Botão Único de Exportação com Menu Dropdown (PDF e CSV) -->
+          <div class="relative inline-block text-left shrink-0 w-full sm:w-auto" id="export-dropdown-container">
             <button
               type="button"
-              id="btn-export-pdf"
-              class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer active:scale-95"
-              title="Gerar e salvar demonstrativo em PDF (A4)"
+              id="btn-export-dropdown-toggle"
+              class="w-full sm:w-auto h-8 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer active:scale-95 shadow-2xs"
+              title="Opções de Exportação (PDF ou Planilha CSV/Excel)"
             >
-              <i data-lucide="file-text" class="w-3.5 h-3.5 text-slate-400"></i>
-              <span>Exportar PDF</span>
+              <i data-lucide="download" class="w-3.5 h-3.5 shrink-0"></i>
+              <span>Exportar</span>
+              <i data-lucide="chevron-down" class="w-3 h-3 transition-transform duration-200 shrink-0" id="export-dropdown-chevron"></i>
             </button>
 
-            <button
-              type="button"
-              id="btn-export-csv"
-              class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-all whitespace-nowrap"
-              title="Baixar planilha CSV compatível com Excel"
+            <!-- Menu Suspenso de Exportação -->
+            <div
+              id="export-dropdown-menu"
+              class="hidden absolute right-0 mt-1.5 w-52 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl py-1 z-50 animate-modal-in"
             >
-              <i data-lucide="download" class="w-3.5 h-3.5 text-slate-400"></i>
-              <span>Exportar CSV</span>
-            </button>
+              <div class="px-3 py-1.5 border-b border-slate-100 dark:border-slate-700/80 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                Exportar Lançamentos
+              </div>
+              <button
+                type="button"
+                id="btn-export-pdf"
+                class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-slate-700 hover:text-emerald-900 transition-colors cursor-pointer text-left"
+                title="Gerar e salvar demonstrativo em PDF (A4)"
+              >
+                <i data-lucide="file-text" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+                <div class="leading-tight">
+                  <div class="font-bold">Exportar em PDF</div>
+                  <div class="text-[10px] font-normal text-slate-400">Demonstrativo para impressão</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                id="btn-export-csv"
+                class="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-slate-700 hover:text-emerald-900 transition-colors cursor-pointer text-left"
+                title="Baixar planilha CSV compatível com Excel"
+              >
+                <i data-lucide="file-spreadsheet" class="w-4 h-4 text-teal-600 shrink-0"></i>
+                <div class="leading-tight">
+                  <div class="font-bold">Exportar em CSV</div>
+                  <div class="text-[10px] font-normal text-slate-400">Planilha compatível com Excel</div>
+                </div>
+              </button>
+            </div>
           </div>
 
         </div>
@@ -584,6 +845,30 @@
           </button>
         </div>
 
+        <!-- Rodapé da Listagem com Legenda de Unidades / Centros de Custo -->
+        <div class="px-4 py-2.5 bg-slate-50/70 dark:bg-slate-800/40 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
+          <div class="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-300 text-[11px] uppercase tracking-wider">
+            <i data-lucide="info" class="w-3.5 h-3.5 text-emerald-600 shrink-0"></i>
+            <span>Legenda:</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 font-semibold text-[11px] text-slate-700 dark:text-slate-300">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-blue-100 text-blue-800 border border-blue-200">LD</span>
+              <span>LD - LIVRO DIÁRIO</span>
+            </span>
+            <span class="text-slate-300 dark:text-slate-700 hidden sm:inline">•</span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-purple-100 text-purple-800 border border-purple-200">REC</span>
+              <span>REC - RECOLHIMENTO SEMANAL</span>
+            </span>
+            <span class="text-slate-300 dark:text-slate-700 hidden sm:inline">•</span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-amber-100 text-amber-800 border border-amber-200">SE</span>
+              <span>SE - SAÍDA EXTRA</span>
+            </span>
+          </div>
+        </div>
+
       </section>
     </div>
 
@@ -592,6 +877,92 @@
     <!-- ======================================================================= -->
     <div id="view-relatorios" class="hidden space-y-3">
       
+      <!-- ===================================================================== -->
+      <!-- GERADOR DE RELATÓRIO POR CATEGORIA DE UM DETERMINADO PERÍODO           -->
+      <!-- ===================================================================== -->
+      <div id="report-category-generator-section" class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-xl border border-emerald-200/90 dark:border-emerald-900/60 shadow-xs space-y-3.5 transition-all">
+        
+        <!-- Cabeçalho da Seção -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 flex items-center justify-center shrink-0">
+              <i data-lucide="tags" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <h3 class="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base">
+                Relatório de Despesas por Categoria
+              </h3>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">
+                Gere e extraia o extrato consolidado de qualquer categoria para um período específico (Mês, Ano ou Intervalo Personalizado)
+              </p>
+            </div>
+          </div>
+          <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold text-emerald-800 dark:text-emerald-300 self-start sm:self-auto">
+            <i data-lucide="file-spreadsheet" class="w-3 h-3"></i>
+            Relatório Analítico
+          </span>
+        </div>
+
+        <!-- Parâmetros de Filtro e Botão Gerar Relatório -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs items-end">
+          
+          <!-- 1. Categoria -->
+          <div>
+            <label for="report-cat-select" class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+              Categoria *
+            </label>
+            <select
+              id="report-cat-select"
+              class="w-full py-2 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-emerald-300 dark:border-emerald-800 text-xs text-slate-800 dark:text-slate-100 font-bold focus-ring cursor-pointer h-[38px]"
+            >
+              <option value="" disabled selected>Selecione uma Categoria...</option>
+              <!-- Preenchido dinamicamente via JS -->
+            </select>
+          </div>
+
+          <!-- 2. Data Inicial -->
+          <div>
+            <label for="report-cat-date-start" class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+              Data Inicial *
+            </label>
+            <input
+              type="date"
+              id="report-cat-date-start"
+              class="w-full py-2 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 focus-ring cursor-pointer h-[38px]"
+              title="Selecione a Data Inicial"
+            />
+          </div>
+
+          <!-- 3. Data Final -->
+          <div>
+            <label for="report-cat-date-end" class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+              Data Final *
+            </label>
+            <input
+              type="date"
+              id="report-cat-date-end"
+              class="w-full py-2 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 focus-ring cursor-pointer h-[38px]"
+              title="Selecione a Data Final"
+            />
+          </div>
+
+          <!-- 4. Botão Gerar Relatório -->
+          <div>
+            <button
+              type="button"
+              id="btn-generate-category-report"
+              class="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-all active:scale-95 cursor-pointer h-[38px] whitespace-nowrap"
+              title="Gerar e visualizar relatório de despesas por categoria na tela ou salvar PDF"
+            >
+              <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+              <span>Gerar Relatório</span>
+            </button>
+          </div>
+
+        </div>
+
+      </div>
+
       <!-- Gráfico Anual de Colunas: Despesas Mensais & Valores Pagos (12 Meses) -->
       <div id="report-annual-chart-section" class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
         
@@ -626,9 +997,6 @@
             <div id="annual-kpi-total-expenses" class="text-base sm:text-lg font-black text-blue-950 dark:text-blue-100 tabular-nums mt-0.5">
               R$ 0,00
             </div>
-            <div id="annual-kpi-total-count" class="text-[10px] text-blue-600/80 dark:text-blue-400 mt-0.5 font-medium">
-              0 contas registradas
-            </div>
           </div>
 
           <div class="p-3 rounded-lg bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50">
@@ -639,9 +1007,6 @@
             <div id="annual-kpi-total-paid" class="text-base sm:text-lg font-black text-emerald-950 dark:text-emerald-100 tabular-nums mt-0.5">
               R$ 0,00
             </div>
-            <div id="annual-kpi-paid-percentage" class="text-[10px] text-emerald-600/80 dark:text-emerald-400 mt-0.5 font-semibold">
-              0% quitado
-            </div>
           </div>
 
           <div class="p-3 rounded-lg bg-amber-50/60 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/50">
@@ -651,9 +1016,6 @@
             </div>
             <div id="annual-kpi-total-pending" class="text-base sm:text-lg font-black text-amber-950 dark:text-amber-100 tabular-nums mt-0.5">
               R$ 0,00
-            </div>
-            <div id="annual-kpi-pending-count" class="text-[10px] text-amber-600/80 dark:text-amber-400 mt-0.5 font-medium">
-              0 compromissos pendentes
             </div>
           </div>
         </div>
@@ -686,6 +1048,778 @@
 
     </div>
 
+    <!-- ========================================================================= -->
+    <!-- VIEW 3: CADASTRO & GESTÃO DE USUÁRIOS (PÁGINA DEDICADA)                   -->
+    <!-- ========================================================================= -->
+    <div id="view-usuarios" class="hidden space-y-3">
+      <!-- Cabeçalho da Página com Navegação -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+            <i data-lucide="users" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <span>Cadastro & Gestão de Usuários</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                Acessos & Funções
+              </span>
+            </h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">
+              Controle de operadores, financeiro e administradores do 2º Oficial de Imóveis de SJC
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            class="btn-nav-back-contas inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-slate-700 hover:text-emerald-700 transition-all cursor-pointer shadow-2xs active:scale-95"
+          >
+            <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+            <span>Voltar para Contas a Pagar</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Conteúdo Principal da Página -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4">
+        <!-- Formulário de Usuário (Novo / Convidar) -->
+        <div class="p-3.5 sm:p-4 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-900/40">
+          <div class="flex items-center justify-between mb-3">
+            <h4 class="text-xs font-bold text-emerald-900 dark:text-emerald-300 uppercase tracking-wider flex items-center gap-1.5" id="user-form-title">
+              <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
+              <span>Convidar / Cadastrar Novo Usuário</span>
+            </h4>
+            <span class="text-[11px] text-slate-500 dark:text-slate-400">
+              Disparo automático de link para definição de senha
+            </span>
+          </div>
+
+          <form id="user-form" class="space-y-3">
+            <input type="hidden" id="user-id" />
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label for="user-name" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Nome Completo *
+                </label>
+                <input
+                  type="text"
+                  id="user-name"
+                  required
+                  placeholder="Ex: João da Silva"
+                  class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:ring-1 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label for="user-email" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  E-mail Institucional *
+                </label>
+                <input
+                  type="email"
+                  id="user-email"
+                  required
+                  placeholder="Ex: joao@cartorio2.com.br"
+                  class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:ring-1 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div>
+                <label for="user-role" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Nível de Acesso *
+                </label>
+                <select
+                  id="user-role"
+                  class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+                >
+                  <option value="operador" selected>Operador (Acesso às Contas)</option>
+                  <option value="master">Master (Administrador Geral)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-2 pt-1 border-t border-emerald-100 dark:border-emerald-900/30">
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                <i data-lucide="info" class="w-3.5 h-3.5 text-emerald-600 shrink-0"></i>
+                <span>O convidado receberá um e-mail oficial do Supabase para criar sua senha de acesso.</span>
+              </p>
+              <button
+                type="submit"
+                id="btn-submit-user"
+                class="w-full sm:w-auto px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+              >
+                <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                <span id="btn-submit-user-text">Cadastrar e Enviar Convite</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Lista de Usuários Cadastrados -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+              <i data-lucide="list" class="w-3.5 h-3.5 text-emerald-600"></i>
+              <span>Usuários Cadastrados no Sistema</span>
+            </h4>
+            <span id="users-total-count-badge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+              0 usuários
+            </span>
+          </div>
+
+          <div class="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs">
+            <div class="overflow-x-auto max-h-96">
+              <table class="w-full text-xs text-left" id="users-table">
+                <thead class="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 sticky top-0">
+                  <tr>
+                    <th class="py-2.5 px-3 font-semibold">Usuário</th>
+                    <th class="py-2.5 px-3 font-semibold">Perfil / Nível de Acesso</th>
+                    <th class="py-2.5 px-3 font-semibold text-center">Status</th>
+                    <th class="py-2.5 px-3 font-semibold text-center">Cadastro</th>
+                    <th class="py-2.5 px-3 font-semibold text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="users-table-body" class="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
+                  <!-- Injetado dinamicamente via JS -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- VIEW 4: CADASTRO DE FERIADOS & CALENDÁRIO (PÁGINA DEDICADA)               -->
+    <!-- ========================================================================= -->
+    <div id="view-feriados" class="hidden space-y-3">
+      <!-- Cabeçalho da Página com Navegação -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+            <i data-lucide="calendar-days" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <span>Cadastro de Feriados & Calendário Cartorário</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                SJC & Nacional
+              </span>
+            </h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">
+              Feriados municipais de São José dos Campos e nacionais integrados ao cálculo de dias úteis e vencimentos
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            class="btn-nav-back-contas inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-slate-700 hover:text-emerald-700 transition-all cursor-pointer shadow-2xs active:scale-95"
+          >
+            <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+            <span>Voltar para Contas a Pagar</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Abas de Navegação Interna: Feriados vs Parametrização -->
+      <div class="flex items-center gap-1 bg-white dark:bg-slate-900 px-4 pt-3 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xs">
+        <button
+          type="button"
+          id="tab-btn-holidays-calendar"
+          class="tab-holidays-btn px-4 py-2.5 rounded-t-xl text-xs font-bold border-b-2 border-amber-600 text-amber-900 dark:text-amber-300 bg-amber-50/60 dark:bg-amber-950/30 flex items-center gap-1.5 cursor-pointer transition-colors"
+          data-tab="calendar"
+        >
+          <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+          <span>Calendário de Feriados</span>
+        </button>
+
+        <button
+          type="button"
+          id="tab-btn-holidays-params"
+          class="tab-holidays-btn px-4 py-2.5 rounded-t-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 border-b-2 border-transparent flex items-center gap-1.5 cursor-pointer transition-colors"
+          data-tab="params"
+        >
+          <i data-lucide="sliders" class="w-3.5 h-3.5"></i>
+          <span>Parametrização do Aviso Prévio</span>
+          <span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+            Regra Cartorária
+          </span>
+        </button>
+      </div>
+
+      <!-- Conteúdo das Abas -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4">
+        <!-- ABA 1: CALENDÁRIO DE FERIADOS -->
+        <div id="tab-content-holidays-calendar" class="space-y-4">
+          <!-- Barra de Filtros e Ações Rápidas -->
+          <div class="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-bold text-slate-700 dark:text-slate-300">Filtrar por Ano:</span>
+              <select
+                id="holiday-filter-year"
+                class="px-2.5 py-1 text-xs font-bold rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white cursor-pointer"
+              >
+                <option value="todos">Todos os Anos</option>
+                <option value="2024">2024</option>
+                <option value="2025">2025</option>
+                <option value="2026" selected>2026 (Ano Vigente)</option>
+                <option value="2027">2027</option>
+                <option value="2028">2028</option>
+              </select>
+              <span id="holidays-count-badge" class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                0 feriados
+              </span>
+            </div>
+
+            <button
+              type="button"
+              id="btn-reset-default-holidays"
+              class="px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800/70 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Restaura os feriados oficiais de São José dos Campos (27/07, 19/03, etc.) e federais"
+            >
+              <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+              <span>Restaurar Feriados Padrão SJC</span>
+            </button>
+          </div>
+
+          <!-- Formulário de Novo Feriado -->
+          <div class="p-3.5 sm:p-4 rounded-xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/40">
+            <h4 class="text-xs font-bold text-amber-900 dark:text-amber-300 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
+              <i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i>
+              <span>Adicionar Novo Feriado</span>
+            </h4>
+
+            <form id="holiday-form" class="space-y-3">
+              <input type="hidden" id="holiday-id" />
+
+              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                <div class="sm:col-span-3">
+                  <label for="holiday-date" class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Data do Feriado *
+                  </label>
+                  <input
+                    type="date"
+                    id="holiday-date"
+                    required
+                    class="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div class="sm:col-span-5">
+                  <label for="holiday-name" class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Nome / Descrição do Feriado *
+                  </label>
+                  <input
+                    type="text"
+                    id="holiday-name"
+                    required
+                    placeholder="Ex: Aniversário de São José dos Campos"
+                    class="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div class="sm:col-span-4">
+                  <label for="holiday-type" class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Abrangência / Tipo *
+                  </label>
+                  <select
+                    id="holiday-type"
+                    class="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white cursor-pointer"
+                  >
+                    <option value="municipal_sjc">Municipal (SJC)</option>
+                    <option value="estadual_sp">Estadual (SP)</option>
+                    <option value="nacional" selected>Nacional</option>
+                    <option value="bancario_cartorio">Bancário / Cartorário</option>
+                    <option value="facultativo">Ponto Facultativo</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="flex justify-end pt-1">
+                <button
+                  type="submit"
+                  id="btn-submit-holiday"
+                  class="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer active:scale-95"
+                >
+                  <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                  <span>Adicionar Feriado</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Tabela de Feriados -->
+          <div class="space-y-2">
+            <div class="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs">
+              <div class="overflow-x-auto max-h-96">
+                <table class="w-full text-xs text-left" id="holidays-table">
+                  <thead class="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 sticky top-0">
+                    <tr>
+                      <th class="py-2.5 px-3 font-semibold">Data</th>
+                      <th class="py-2.5 px-3 font-semibold">Dia da Semana</th>
+                      <th class="py-2.5 px-3 font-semibold">Nome do Feriado</th>
+                      <th class="py-2.5 px-3 font-semibold text-center">Abrangência</th>
+                      <th class="py-2.5 px-3 font-semibold text-right">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody id="holidays-table-body" class="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
+                    <!-- Injetado dinamicamente via JS -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ABA 2: PARAMETRIZAÇÃO DO AVISO PRÉVIO & REGRAS CARTORÁRIAS -->
+        <div id="tab-content-holidays-params" class="hidden space-y-4">
+          <!-- Banner de Base Legal e Institucional -->
+          <div class="p-3.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 flex items-start gap-3">
+            <div class="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-900 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0 mt-0.5">
+              <i data-lucide="scale" class="w-4 h-4"></i>
+            </div>
+            <div class="text-xs">
+              <h4 class="font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                <span>Diretriz Cartorária & Bancária (Art. 1º Lei Federal nº 7.089/1983)</span>
+                <span class="px-1.5 py-0.2 rounded text-[10px] bg-emerald-200 dark:bg-emerald-800 text-emerald-900 dark:text-emerald-100 font-extrabold uppercase">Legal</span>
+              </h4>
+              <p class="text-emerald-800/90 dark:text-emerald-300/90 mt-1 leading-relaxed">
+                Vencimentos que recaiam em sábados, domingos ou feriados oficiais prorrogam-se automaticamente para o <strong>primeiro dia útil bancário subsequente</strong>. O sistema calcula a antecedência de aviso estritamente em <strong>dias úteis</strong> anteriores a esse vencimento efetivo.
+              </p>
+            </div>
+          </div>
+
+          <!-- Formulário de Parametrização -->
+          <form id="holiday-params-form" class="space-y-4">
+            <!-- Configuração 1: Dias de Antecedência do Aviso -->
+            <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <label for="param-alert-business-days" class="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                    <i data-lucide="bell" class="w-4 h-4 text-emerald-600"></i>
+                    <span>Antecedência do Aviso de Vencimento</span>
+                  </label>
+                  <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Quantos dias úteis antes do efetivo vencimento o sistema deve disparar alertas e sinalizações
+                  </p>
+                </div>
+                <div class="sm:w-64 shrink-0">
+                  <select
+                    id="param-alert-business-days"
+                    class="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-800 text-xs font-bold text-emerald-950 dark:text-emerald-200 focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+                  >
+                    <option value="1">1 dia útil antes</option>
+                    <option value="2" selected>2 dias úteis antes (Recomendado)</option>
+                    <option value="3">3 dias úteis antes</option>
+                    <option value="5">5 dias úteis (1 semana útil antes)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Configuração 2: Prorrogação Automática & Popup -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-start gap-2.5">
+                <input
+                  type="checkbox"
+                  id="param-auto-prorogate"
+                  checked
+                  class="mt-1 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300 dark:border-slate-600 cursor-pointer accent-emerald-600"
+                />
+                <label for="param-auto-prorogate" class="text-xs cursor-pointer">
+                  <span class="font-bold text-slate-800 dark:text-slate-200 block">Prorrogação Automática</span>
+                  <span class="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5">
+                    Posterga o vencimento de sábados, domingos e feriados para o próximo dia útil bancário.
+                  </span>
+                </label>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-start gap-2.5">
+                <input
+                  type="checkbox"
+                  id="param-auto-popup"
+                  checked
+                  class="mt-1 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300 dark:border-slate-600 cursor-pointer accent-emerald-600"
+                />
+                <label for="param-auto-popup" class="text-xs cursor-pointer">
+                  <span class="font-bold text-slate-800 dark:text-slate-200 block">Lembrete Diário em Popup</span>
+                  <span class="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5">
+                    Abre automaticamente a janela de aviso ao recarregar a tela caso haja despesas a vencer.
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Configuração 3: Tipos de Feriados Considerados no Cálculo -->
+            <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <i data-lucide="check-square" class="w-4 h-4 text-emerald-600"></i>
+                  <span>Abrangências de Feriados Consideradas no Cálculo de Dias Úteis</span>
+                </span>
+                <span class="text-[10px] text-slate-400">Marque as que fecham o cartório/bancos</span>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 pt-1 text-xs">
+                <label class="flex items-center gap-2 p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-emerald-50/50">
+                  <input type="checkbox" name="param-hol-type" value="municipal_sjc" checked class="w-3.5 h-3.5 rounded text-emerald-600 cursor-pointer accent-emerald-600" />
+                  <span class="font-medium text-slate-700 dark:text-slate-200">Municipal (SJC)</span>
+                </label>
+                <label class="flex items-center gap-2 p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-emerald-50/50">
+                  <input type="checkbox" name="param-hol-type" value="estadual_sp" checked class="w-3.5 h-3.5 rounded text-emerald-600 cursor-pointer accent-emerald-600" />
+                  <span class="font-medium text-slate-700 dark:text-slate-200">Estadual (SP)</span>
+                </label>
+                <label class="flex items-center gap-2 p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-emerald-50/50">
+                  <input type="checkbox" name="param-hol-type" value="nacional" checked class="w-3.5 h-3.5 rounded text-emerald-600 cursor-pointer accent-emerald-600" />
+                  <span class="font-medium text-slate-700 dark:text-slate-200">Nacional</span>
+                </label>
+                <label class="flex items-center gap-2 p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-emerald-50/50">
+                  <input type="checkbox" name="param-hol-type" value="bancario_cartorio" checked class="w-3.5 h-3.5 rounded text-emerald-600 cursor-pointer accent-emerald-600" />
+                  <span class="font-medium text-slate-700 dark:text-slate-200">Bancário / Cartorário</span>
+                </label>
+                <label class="flex items-center gap-2 p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-emerald-50/50">
+                  <input type="checkbox" name="param-hol-type" value="facultativo" checked class="w-3.5 h-3.5 rounded text-emerald-600 cursor-pointer accent-emerald-600" />
+                  <span class="font-medium text-slate-700 dark:text-slate-200">Ponto Facultativo</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Simulador / Teste Interativo de Vencimento Efetivo -->
+            <div class="p-3.5 rounded-xl bg-amber-50/40 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-amber-950 dark:text-amber-200 flex items-center gap-1.5">
+                  <i data-lucide="calculator" class="w-4 h-4 text-amber-600"></i>
+                  <span>Simulador de Vencimento Efetivo & Aviso Prévio</span>
+                </span>
+                <span class="text-[10px] text-amber-700 dark:text-amber-400">Verifique na prática qualquer data do ano</span>
+              </div>
+
+              <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <input
+                  type="date"
+                  id="sim-date-input"
+                  class="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-800 text-xs text-slate-900 dark:text-white font-medium"
+                />
+                <button
+                  type="button"
+                  id="btn-run-holiday-sim"
+                  class="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                >
+                  Testar Cálculo
+                </button>
+              </div>
+
+              <!-- Caixa de Resultado da Simulação -->
+              <div id="sim-result-box" class="p-3 rounded-lg bg-white dark:bg-slate-800 border border-amber-200 dark:border-amber-900/60 text-xs space-y-1 text-slate-700 dark:text-slate-300">
+                <p class="text-slate-400 text-[11px]">Selecione uma data acima (ex: final de semana, 19/03, Carnaval ou 27/07) e clique em "Testar Cálculo".</p>
+              </div>
+            </div>
+
+            <!-- Botões de Ação da Parametrização -->
+            <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                id="btn-reset-holiday-params"
+                class="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                Restaurar Parâmetros Padrão
+              </button>
+
+              <button
+                type="submit"
+                id="btn-save-holiday-params"
+                class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
+              >
+                <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                <span>Salvar Parametrização</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- VIEW 5: GERENCIADOR DE DESPESAS FIXAS (PÁGINA DEDICADA)                   -->
+    <!-- ========================================================================= -->
+    <div id="view-despesas-fixas" class="hidden space-y-3">
+      <!-- Cabeçalho da Página com Navegação -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+            <i data-lucide="pin" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <span>Gerenciador de Despesas Fixas</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                Apenas Despesas Fixas
+              </span>
+            </h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">
+              Controle centralizado, cadastro, edição e exclusão das despesas fixas recorrentes do cartório
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            class="btn-nav-back-contas inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-slate-700 hover:text-emerald-700 transition-all cursor-pointer shadow-2xs active:scale-95"
+          >
+            <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+            <span>Voltar para Contas a Pagar</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Conteúdo Principal -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4">
+        <!-- Mini-Cards de Despesas Fixas -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/40 flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+              <i data-lucide="pin" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <span class="text-[10px] uppercase font-bold text-emerald-800 dark:text-emerald-400 tracking-wider">Total Mensal Comprometido (Fixas)</span>
+              <h4 class="text-lg font-bold text-slate-900 dark:text-white" id="fixed-exp-total-monthly">R$ 0,00</h4>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
+              <i data-lucide="repeat" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <span class="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Despesas Fixas Cadastradas</span>
+              <h4 class="text-lg font-bold text-slate-900 dark:text-white" id="fixed-exp-total-count">0 contas</h4>
+            </div>
+          </div>
+        </div>
+
+        <!-- Barra de Ações: Repositório e Botões de Lançamento -->
+        <div class="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+              <i data-lucide="database" class="w-4 h-4 text-emerald-600"></i>
+              <span>Repositório de Despesas Fixas</span>
+            </span>
+            <span id="recurring-exp-badge" class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+              Salvas no Repositório
+            </span>
+          </div>
+
+          <div class="flex items-center gap-2 flex-wrap">
+            <!-- Botão Selecionar Todas -->
+            <button
+              type="button"
+              id="btn-select-all-recurring"
+              class="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 shadow-2xs"
+              title="Selecionar ou desmarcar todas as despesas fixas da lista"
+            >
+              <i data-lucide="check-square" class="w-3.5 h-3.5 text-emerald-600"></i>
+              <span id="btn-select-all-recurring-text">Selecionar Todas</span>
+            </button>
+
+            <!-- Botão Principal: Adicionar Despesa Fixa -->
+            <button
+              type="button"
+              id="btn-open-recurring-form"
+              class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+              title="Cadastrar uma nova despesa fixa neste repositório"
+            >
+              <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+              <span>+ Adicionar Despesa Fixa</span>
+            </button>
+
+            <!-- Botão Rápido: Lançar no Mês Selecionado -->
+            <button
+              type="button"
+              id="btn-launch-all-recurring"
+              class="px-3 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-slate-700 text-emerald-800 dark:text-emerald-200 font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+              title="Lança todas as despesas deste repositório (ou as selecionadas) na lista de despesas do mês selecionado"
+            >
+              <i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i>
+              <span id="btn-launch-all-recurring-text">Lançar no Mês Atual</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Tabela de Despesas Fixas -->
+        <div class="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs">
+          <div class="overflow-x-auto max-h-96">
+            <table class="w-full text-xs text-left" id="fixed-bills-table">
+              <thead class="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 sticky top-0">
+                <tr>
+                  <th class="py-2.5 px-3 text-center w-10">
+                    <input
+                      type="checkbox"
+                      id="check-all-recurring-header"
+                      class="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer accent-emerald-600"
+                      title="Selecionar / Desmarcar Todas"
+                    />
+                  </th>
+                  <th class="py-2.5 px-3 font-semibold">Descrição</th>
+                  <th class="py-2.5 px-3 font-semibold text-center">Local</th>
+                  <th class="py-2.5 px-3 font-semibold">Categoria</th>
+                  <th class="py-2.5 px-3 font-semibold text-center">Vencimento Padrão</th>
+                  <th class="py-2.5 px-3 font-semibold text-right">Valor Base</th>
+                  <th class="py-2.5 px-3 font-semibold text-center">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="fixed-bills-table-body" class="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
+                <!-- Injetado dinamicamente via JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- VIEW 6: GERENCIAR CATEGORIAS DE DESPESAS (PÁGINA DEDICADA)                -->
+    <!-- ========================================================================= -->
+    <div id="view-categorias" class="hidden space-y-3">
+      <!-- Cabeçalho da Página com Navegação -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+            <i data-lucide="tags" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <span>Gerenciar Categorias de Despesas</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                Classificação Contábil
+              </span>
+            </h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">
+              Personalize, visualize em lista e edite as categorias de custos das contas do cartório
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            class="btn-nav-back-contas inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-slate-700 hover:text-emerald-700 transition-all cursor-pointer shadow-2xs active:scale-95"
+          >
+            <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+            <span>Voltar para Contas a Pagar</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Conteúdo Principal -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4">
+        <!-- Form de Nova Categoria / Edição -->
+        <div class="p-3.5 sm:p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700" id="category-form-card">
+          <div class="flex items-center justify-between mb-2.5">
+            <h4 id="category-form-title" class="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+              <i data-lucide="plus-circle" class="w-3.5 h-3.5 text-emerald-600"></i>
+              <span id="category-form-title-text">Adicionar Nova Categoria de Despesa</span>
+            </h4>
+            <button
+              type="button"
+              id="btn-cancel-cat-form"
+              class="hidden text-[11px] font-semibold text-slate-500 hover:text-emerald-700 underline cursor-pointer"
+            >
+              Cancelar Edição / Nova
+            </button>
+          </div>
+
+          <form id="category-form" class="space-y-2.5">
+            <input type="hidden" id="cat-id" value="" />
+
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <div class="sm:col-span-8">
+                <label for="cat-name" class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Nome da Categoria *
+                </label>
+                <input
+                  type="text"
+                  id="cat-name"
+                  required
+                  placeholder="Ex: Softwares & TI, Manutenção, Limpeza..."
+                  class="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-medium focus:ring-1 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div class="sm:col-span-4">
+                <label for="cat-color" class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Cor de Destaque
+                </label>
+                <div class="flex items-center gap-2">
+                  <input
+                    type="color"
+                    id="cat-color"
+                    value="#059669"
+                    class="w-8 h-8 rounded-lg cursor-pointer border border-slate-200 dark:border-slate-700 p-0.5"
+                  />
+                  <span class="text-[11px] text-slate-500 font-mono" id="cat-color-hex">#059669</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-1 border-t border-slate-200 dark:border-slate-700/60">
+              <button
+                type="submit"
+                id="btn-submit-category"
+                class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer active:scale-95"
+              >
+                <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                <span id="btn-submit-category-text">Salvar Categoria</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Grade de Categorias Cadastradas com Barra de Ações -->
+        <div class="space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+            <div class="flex items-center gap-2">
+              <h4 class="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+                <i data-lucide="layers" class="w-3.5 h-3.5 text-emerald-600"></i>
+                <span>Categorias Cadastradas</span>
+              </h4>
+              <span id="categories-count-badge" class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                0 categorias
+              </span>
+            </div>
+          </div>
+
+          <!-- Lista Estruturada de Categorias de Despesas -->
+          <div class="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs bg-white dark:bg-slate-900">
+            <div class="overflow-x-auto max-h-[420px]">
+              <table class="w-full text-xs text-left" id="categories-table">
+                <thead class="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 sticky top-0 z-10 border-b border-slate-200 dark:border-slate-800">
+                  <tr>
+                    <th class="py-2.5 px-3 font-semibold">Categoria</th>
+                    <th class="py-2.5 px-3 font-semibold text-center w-36">Cor de Destaque</th>
+                    <th class="py-2.5 px-3 font-semibold text-center w-28">Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="categories-table-body" class="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
+                  <!-- Injetado dinamicamente via JS -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+
+
+
+
+
+
+
+
+
+
       </div> <!-- fim da div central -->
     </div> <!-- fim da flex row que engloba a aside e o conteúdo central -->
   </main>
@@ -695,12 +1829,16 @@
   <!-- ========================================================================= -->
   <footer class="mt-auto border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-2.5 text-[11px] text-slate-400">
     <div class="w-full px-3 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
-      <div class="flex items-center gap-1.5">
-        <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-500"></i>
-        <span>Dados salvos localmente com segurança (LocalStorage). Pronto para Supabase ou Firebase.</span>
+      <div class="flex items-center gap-2 font-medium text-slate-500 dark:text-slate-400">
+        <span class="font-bold text-slate-700 dark:text-slate-300">Legenda:</span>
+        <span class="text-blue-700 dark:text-blue-300 font-bold">LD - LIVRO DIÁRIO</span>
+        <span>•</span>
+        <span class="text-purple-700 dark:text-purple-300 font-bold">REC - RECOLHIMENTO SEMANAL</span>
+        <span>•</span>
+        <span class="text-amber-700 dark:text-amber-300 font-bold">SE - SAÍDA EXTRA</span>
       </div>
       <div>
-        <span>2º Oficial de São José dos Campos &copy; 2026 • Painel de Gestão Financeira</span>
+        <span>2º Oficial de São José dos Campos &copy; 2026</span>
       </div>
     </div>
   </footer>
@@ -852,23 +1990,32 @@
 
       <!-- Rodapé de Ações do Modal -->
       <div id="statement-modal-footer" class="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex flex-wrap items-center justify-between gap-2">
-        <span class="text-[11px] text-slate-400">Pronto para salvar em PDF ou exportar</span>
+        <div class="flex items-center gap-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+          <span class="font-bold text-slate-700 dark:text-slate-300">Legenda:</span>
+          <span class="text-blue-700 dark:text-blue-300 font-bold">LD - LIVRO DIÁRIO</span>
+          <span>•</span>
+          <span class="text-purple-700 dark:text-purple-300 font-bold">REC - RECOLHIMENTO SEMANAL</span>
+          <span>•</span>
+          <span class="text-amber-700 dark:text-amber-300 font-bold">SE - SAÍDA EXTRA</span>
+        </div>
         <div class="flex items-center gap-2 flex-wrap">
           <button
             type="button"
-            id="btn-print-statement"
-            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95"
+            id="btn-download-statement-pdf"
+            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95"
+            title="Baixar arquivo PDF oficial formatado em A4"
           >
-            <i data-lucide="printer" class="w-3.5 h-3.5"></i>
-            <span>Salvar / Imprimir PDF (A4)</span>
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span>Baixar PDF</span>
           </button>
           <button
             type="button"
-            id="btn-export-statement-excel"
-            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 dark:bg-teal-950 dark:hover:bg-teal-900 dark:text-teal-200 dark:border-teal-800 text-xs font-semibold transition-all cursor-pointer active:scale-95"
+            id="btn-print-statement"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-all cursor-pointer active:scale-95 shadow-2xs"
+            title="Enviar diretamente para a impressora"
           >
-            <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
-            <span>Baixar Excel</span>
+            <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+            <span>Imprimir</span>
           </button>
           <button
             type="button"
@@ -1247,199 +2394,6 @@
   </div>
 
   <!-- ========================================================================= -->
-  <!-- MODAL: 1. CADASTRO & GESTÃO DE USUÁRIOS                                   -->
-  <!-- ========================================================================= -->
-  <div
-    id="users-modal"
-    class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs modal-backdrop"
-  >
-    <div class="bg-white dark:bg-slate-900 w-full max-w-3xl rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-6 animate-modal-in max-h-[92vh] flex flex-col my-auto">
-      
-      <!-- Cabeçalho do Modal -->
-      <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
-            <i data-lucide="users" class="w-5 h-5"></i>
-          </div>
-          <div>
-            <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <span>Cadastro & Gestão de Usuários</span>
-              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                Acessos & Funções
-              </span>
-            </h3>
-            <p class="text-xs text-slate-500 dark:text-slate-400">
-              Controle de operadores, financeiro e administradores do 2º Oficial de Imóveis de SJC
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          id="btn-close-users-modal"
-          class="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-          title="Fechar Janela"
-        >
-          <i data-lucide="x" class="w-5 h-5"></i>
-        </button>
-      </div>
-
-      <!-- Conteúdo com Scroll -->
-      <div class="overflow-y-auto flex-1 py-4 space-y-4 pr-1">
-        
-        <!-- Formulário de Usuário (Novo / Edição) -->
-        <div class="p-3.5 sm:p-4 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-900/40">
-          <div class="flex items-center justify-between mb-3">
-            <h4 class="text-xs font-bold text-emerald-900 dark:text-emerald-300 uppercase tracking-wider flex items-center gap-1.5" id="user-form-title">
-              <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
-              <span>Cadastrar Novo Usuário</span>
-            </h4>
-            <button
-              type="button"
-              id="btn-reset-user-form"
-              class="text-[11px] text-slate-500 hover:text-emerald-700 underline hidden"
-            >
-              Cancelar Edição / Novo
-            </button>
-          </div>
-
-          <form id="user-form" class="space-y-3">
-            <input type="hidden" id="user-id" />
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label for="user-name" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Nome Completo *
-                </label>
-                <input
-                  type="text"
-                  id="user-name"
-                  required
-                  placeholder="Ex: Wesley Paranhos"
-                  class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:ring-1 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label for="user-email" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  E-mail / Login *
-                </label>
-                <input
-                  type="email"
-                  id="user-email"
-                  required
-                  placeholder="Ex: wesley@2oficialsjc.com.br"
-                  class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:ring-1 focus:ring-emerald-500"
-                />
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label for="user-role" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Perfil / Função *
-                </label>
-                <select
-                  id="user-role"
-                  class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:ring-1 focus:ring-emerald-500"
-                >
-                  <option value="admin">Administrador (Total)</option>
-                  <option value="financeiro" selected>Financeiro</option>
-                  <option value="operador">Operador</option>
-                  <option value="consulta">Consulta (Visualização)</option>
-                </select>
-              </div>
-
-              <div>
-                <label for="user-location" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Unidade / Lotação *
-                </label>
-                <select
-                  id="user-location"
-                  class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:ring-1 focus:ring-emerald-500"
-                >
-                  <option value="LD">LD (Geral)</option>
-                  <option value="REC">REC</option>
-                  <option value="SE">SE</option>
-                  <option value="Todas">Todas as Unidades</option>
-                </select>
-              </div>
-
-              <div>
-                <label for="user-status" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Status *
-                </label>
-                <select
-                  id="user-status"
-                  class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:ring-1 focus:ring-emerald-500"
-                >
-                  <option value="ativo">Ativo</option>
-                  <option value="inativo">Inativo</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="submit"
-                id="btn-submit-user"
-                class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-colors flex items-center gap-1.5"
-              >
-                <i data-lucide="check" class="w-3.5 h-3.5"></i>
-                <span id="btn-submit-user-text">Salvar Usuário</span>
-              </button>
-            </div>
-          </form>
-        </div>
-
-        <!-- Lista de Usuários Cadastrados -->
-        <div class="space-y-2">
-          <div class="flex items-center justify-between">
-            <h4 class="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
-              <i data-lucide="list" class="w-3.5 h-3.5 text-emerald-600"></i>
-              <span>Usuários Ativos no Sistema</span>
-            </h4>
-            <span id="users-total-count-badge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-              0 usuários
-            </span>
-          </div>
-
-          <div class="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs">
-            <div class="overflow-x-auto max-h-72">
-              <table class="w-full text-xs text-left" id="users-table">
-                <thead class="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 sticky top-0">
-                  <tr>
-                    <th class="py-2.5 px-3 font-semibold">Usuário</th>
-                    <th class="py-2.5 px-3 font-semibold">Perfil / Função</th>
-                    <th class="py-2.5 px-3 font-semibold text-center">Unidade</th>
-                    <th class="py-2.5 px-3 font-semibold text-center">Status</th>
-                    <th class="py-2.5 px-3 font-semibold text-right">Ações</th>
-                  </tr>
-                </thead>
-                <tbody id="users-table-body" class="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
-                  <!-- Injetado dinamicamente via JS -->
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-
-      </div>
-
-      <!-- Rodapé do Modal -->
-      <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end shrink-0">
-        <button
-          type="button"
-          id="btn-close-users-modal-bottom"
-          class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-        >
-          Fechar
-        </button>
-      </div>
-
-    </div>
-  </div>
-
-  <!-- ========================================================================= -->
   <!-- MODAL: TELA DEDICADA DE EDIÇÃO DE INFORMAÇÕES DO USUÁRIO                  -->
   <!-- ========================================================================= -->
   <div
@@ -1513,51 +2467,33 @@
           />
         </div>
 
-        <!-- Grid: Perfil, Unidade e Status -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <!-- Grid: Nível de Acesso e Status -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label for="modal-edit-user-role" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
               <i data-lucide="shield" class="w-3.5 h-3.5 text-emerald-600"></i>
-              <span>Perfil / Função *</span>
+              <span>Nível de Acesso *</span>
             </label>
             <select
               id="modal-edit-user-role"
               class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
             >
-              <option value="admin">Administrador (Total)</option>
-              <option value="financeiro">Financeiro</option>
-              <option value="operador">Operador</option>
-              <option value="consulta">Consulta (Visualização)</option>
-            </select>
-          </div>
-
-          <div>
-            <label for="modal-edit-user-location" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
-              <i data-lucide="map-pin" class="w-3.5 h-3.5 text-emerald-600"></i>
-              <span>Unidade *</span>
-            </label>
-            <select
-              id="modal-edit-user-location"
-              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
-            >
-              <option value="LD">LD (Geral)</option>
-              <option value="REC">REC</option>
-              <option value="SE">SE</option>
-              <option value="Todas">Todas as Unidades</option>
+              <option value="operador">Operador (Acesso às Contas)</option>
+              <option value="master">Master (Administrador Geral)</option>
             </select>
           </div>
 
           <div>
             <label for="modal-edit-user-status" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
               <i data-lucide="activity" class="w-3.5 h-3.5 text-emerald-600"></i>
-              <span>Status *</span>
+              <span>Status do Acesso *</span>
             </label>
             <select
               id="modal-edit-user-status"
               class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
             >
-              <option value="ativo">Ativo</option>
-              <option value="inativo">Inativo</option>
+              <option value="ativo">Ativo (Acesso Liberado)</option>
+              <option value="inativo">Inativo (Acesso Bloqueado)</option>
             </select>
           </div>
         </div>
@@ -1591,541 +2527,6 @@
         </div>
 
       </form>
-    </div>
-  </div>
-
-  <!-- ========================================================================= -->
-  <!-- MODAL: 2. CADASTRO & GESTÃO DE FERIADOS                                   -->
-  <!-- ========================================================================= -->
-  <div
-    id="holidays-modal"
-    class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs modal-backdrop"
-  >
-    <div class="bg-white dark:bg-slate-900 w-full max-w-3xl rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-6 animate-modal-in max-h-[92vh] flex flex-col my-auto">
-      
-      <!-- Cabeçalho do Modal -->
-      <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
-            <i data-lucide="calendar-days" class="w-5 h-5"></i>
-          </div>
-          <div>
-            <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <span>Cadastro de Feriados & Calendário Cartorário</span>
-              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                SJC & Nacional
-              </span>
-            </h3>
-            <p class="text-xs text-slate-500 dark:text-slate-400">
-              Feriados municipais de São José dos Campos e nacionais integrados ao cálculo de dias úteis e vencimentos
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          id="btn-close-holidays-modal"
-          class="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-          title="Fechar Janela"
-        >
-          <i data-lucide="x" class="w-5 h-5"></i>
-        </button>
-      </div>
-
-      <!-- Abas de Navegação Interna do Calendário: Feriados vs Parametrização -->
-      <div class="flex items-center gap-1 pt-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
-        <button
-          type="button"
-          id="tab-btn-holidays-calendar"
-          class="tab-holidays-btn px-3.5 py-2 rounded-t-lg text-xs font-bold border-b-2 border-amber-600 text-amber-900 dark:text-amber-300 bg-amber-50/60 dark:bg-amber-950/30 flex items-center gap-1.5 cursor-pointer transition-colors"
-          data-tab="calendar"
-        >
-          <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
-          <span>Calendário de Feriados</span>
-        </button>
-
-        <button
-          type="button"
-          id="tab-btn-holidays-params"
-          class="tab-holidays-btn px-3.5 py-2 rounded-t-lg text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 border-b-2 border-transparent flex items-center gap-1.5 cursor-pointer transition-colors"
-          data-tab="params"
-        >
-          <i data-lucide="sliders" class="w-3.5 h-3.5"></i>
-          <span>Parametrização do Aviso Prévio</span>
-          <span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-            Regra Cartorária
-          </span>
-        </button>
-      </div>
-
-      <!-- Conteúdo com Scroll -->
-      <div class="overflow-y-auto flex-1 py-4 pr-1">
-
-        <!-- =================================================================== -->
-        <!-- ABA 1: CALENDÁRIO DE FERIADOS                                       -->
-        <!-- =================================================================== -->
-        <div id="tab-content-holidays-calendar" class="space-y-4">
-          <!-- Barra de Filtros e Ações Rápidas -->
-          <div class="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-            <div class="flex items-center gap-2">
-              <span class="text-xs font-bold text-slate-700 dark:text-slate-300">Filtrar por Ano:</span>
-              <select
-                id="holiday-filter-year"
-                class="px-2.5 py-1 text-xs font-bold rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white"
-              >
-                <option value="todos">Todos os Anos</option>
-                <option value="2024">2024</option>
-                <option value="2025">2025</option>
-                <option value="2026" selected>2026 (Ano Vigente)</option>
-                <option value="2027">2027</option>
-                <option value="2028">2028</option>
-              </select>
-              <span id="holidays-count-badge" class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                0 feriados
-              </span>
-            </div>
-
-            <button
-              type="button"
-              id="btn-reset-default-holidays"
-              class="px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800/70 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Restaura os feriados oficiais de São José dos Campos (27/07, 19/03, etc.) e federais"
-            >
-              <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
-              <span>Restaurar Feriados Padrão SJC</span>
-            </button>
-          </div>
-
-          <!-- Formulário de Novo Feriado -->
-          <div class="p-3.5 sm:p-4 rounded-xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/40">
-            <h4 class="text-xs font-bold text-amber-900 dark:text-amber-300 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
-              <i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i>
-              <span>Adicionar Novo Feriado</span>
-            </h4>
-
-            <form id="holiday-form" class="space-y-3">
-              <input type="hidden" id="holiday-id" />
-
-              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                <div class="sm:col-span-3">
-                  <label for="holiday-date" class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Data do Feriado *
-                  </label>
-                  <input
-                    type="date"
-                    id="holiday-date"
-                    required
-                    class="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                <div class="sm:col-span-5">
-                  <label for="holiday-name" class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Nome / Descrição do Feriado *
-                  </label>
-                  <input
-                    type="text"
-                    id="holiday-name"
-                    required
-                    placeholder="Ex: Aniversário de São José dos Campos"
-                    class="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                <div class="sm:col-span-4">
-                  <label for="holiday-type" class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Abrangência / Tipo *
-                  </label>
-                  <select
-                    id="holiday-type"
-                    class="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white"
-                  >
-                    <option value="municipal_sjc">Municipal (SJC)</option>
-                    <option value="estadual_sp">Estadual (SP)</option>
-                    <option value="nacional" selected>Nacional</option>
-                    <option value="bancario_cartorio">Bancário / Cartorário</option>
-                    <option value="facultativo">Ponto Facultativo</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="flex justify-end pt-1">
-                <button
-                  type="submit"
-                  id="btn-submit-holiday"
-                  class="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer active:scale-95"
-                >
-                  <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-                  <span>Adicionar Feriado</span>
-                </button>
-              </div>
-            </form>
-          </div>
-
-          <!-- Tabela de Feriados -->
-          <div class="space-y-2">
-            <div class="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs">
-              <div class="overflow-x-auto max-h-72">
-                <table class="w-full text-xs text-left" id="holidays-table">
-                  <thead class="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 sticky top-0">
-                    <tr>
-                      <th class="py-2.5 px-3 font-semibold">Data</th>
-                      <th class="py-2.5 px-3 font-semibold">Dia da Semana</th>
-                      <th class="py-2.5 px-3 font-semibold">Nome do Feriado</th>
-                      <th class="py-2.5 px-3 font-semibold text-center">Abrangência</th>
-                      <th class="py-2.5 px-3 font-semibold text-right">Ação</th>
-                    </tr>
-                  </thead>
-                  <tbody id="holidays-table-body" class="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
-                    <!-- Injetado dinamicamente via JS -->
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- =================================================================== -->
-        <!-- ABA 2: PARAMETRIZAÇÃO DO AVISO PRÉVIO & REGRAS CARTORÁRIAS          -->
-        <!-- =================================================================== -->
-        <div id="tab-content-holidays-params" class="hidden space-y-4">
-          
-          <!-- Banner de Base Legal e Institucional -->
-          <div class="p-3.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 flex items-start gap-3">
-            <div class="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-900 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0 mt-0.5">
-              <i data-lucide="scale" class="w-4 h-4"></i>
-            </div>
-            <div class="text-xs">
-              <h4 class="font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
-                <span>Diretriz Cartorária & Bancária (Art. 1º Lei Federal nº 7.089/1983)</span>
-                <span class="px-1.5 py-0.2 rounded text-[10px] bg-emerald-200 dark:bg-emerald-800 text-emerald-900 dark:text-emerald-100 font-extrabold uppercase">Legal</span>
-              </h4>
-              <p class="text-emerald-800/90 dark:text-emerald-300/90 mt-1 leading-relaxed">
-                Vencimentos que recaiam em sábados, domingos ou feriados oficiais prorrogam-se automaticamente para o <strong>primeiro dia útil bancário subsequente</strong>. O sistema calcula a antecedência de aviso estritamente em <strong>dias úteis</strong> anteriores a esse vencimento efetivo.
-              </p>
-            </div>
-          </div>
-
-          <!-- Formulário de Parametrização -->
-          <form id="holiday-params-form" class="space-y-4">
-            
-            <!-- Configuração 1: Dias de Antecedência do Aviso -->
-            <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
-              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <label for="param-alert-business-days" class="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                    <i data-lucide="bell" class="w-4 h-4 text-emerald-600"></i>
-                    <span>Antecedência do Aviso de Vencimento</span>
-                  </label>
-                  <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    Quantos dias úteis antes do efetivo vencimento o sistema deve disparar alertas e sinalizações
-                  </p>
-                </div>
-                <div class="sm:w-64 shrink-0">
-                  <select
-                    id="param-alert-business-days"
-                    class="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-800 text-xs font-bold text-emerald-950 dark:text-emerald-200 focus:ring-1 focus:ring-emerald-500"
-                  >
-                    <option value="1">1 dia útil antes</option>
-                    <option value="2" selected>2 dias úteis antes (Recomendado)</option>
-                    <option value="3">3 dias úteis antes</option>
-                    <option value="5">5 dias úteis (1 semana útil antes)</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <!-- Configuração 2: Prorrogação Automática & Popup -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-start gap-2.5">
-                <input
-                  type="checkbox"
-                  id="param-auto-prorogate"
-                  checked
-                  class="mt-1 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300 dark:border-slate-600 cursor-pointer"
-                />
-                <label for="param-auto-prorogate" class="text-xs cursor-pointer">
-                  <span class="font-bold text-slate-800 dark:text-slate-200 block">Prorrogação Automática</span>
-                  <span class="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5">
-                    Posterga o vencimento de sábados, domingos e feriados para o próximo dia útil bancário.
-                  </span>
-                </label>
-              </div>
-
-              <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-start gap-2.5">
-                <input
-                  type="checkbox"
-                  id="param-auto-popup"
-                  checked
-                  class="mt-1 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300 dark:border-slate-600 cursor-pointer"
-                />
-                <label for="param-auto-popup" class="text-xs cursor-pointer">
-                  <span class="font-bold text-slate-800 dark:text-slate-200 block">Lembrete Diário em Popup</span>
-                  <span class="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5">
-                    Abre automaticamente a janela de aviso ao recarregar a tela caso haja despesas a vencer.
-                  </span>
-                </label>
-              </div>
-            </div>
-
-            <!-- Configuração 3: Tipos de Feriados Considerados no Cálculo -->
-            <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                  <i data-lucide="check-square" class="w-4 h-4 text-emerald-600"></i>
-                  <span>Abrangências de Feriados Consideradas no Cálculo de Dias Úteis</span>
-                </span>
-                <span class="text-[10px] text-slate-400">Marque as que fecham o cartório/bancos</span>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 pt-1 text-xs">
-                <label class="flex items-center gap-2 p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-emerald-50/50">
-                  <input type="checkbox" name="param-hol-type" value="municipal_sjc" checked class="w-3.5 h-3.5 rounded text-emerald-600 cursor-pointer" />
-                  <span class="font-medium text-slate-700 dark:text-slate-200">Municipal (SJC)</span>
-                </label>
-                <label class="flex items-center gap-2 p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-emerald-50/50">
-                  <input type="checkbox" name="param-hol-type" value="estadual_sp" checked class="w-3.5 h-3.5 rounded text-emerald-600 cursor-pointer" />
-                  <span class="font-medium text-slate-700 dark:text-slate-200">Estadual (SP)</span>
-                </label>
-                <label class="flex items-center gap-2 p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-emerald-50/50">
-                  <input type="checkbox" name="param-hol-type" value="nacional" checked class="w-3.5 h-3.5 rounded text-emerald-600 cursor-pointer" />
-                  <span class="font-medium text-slate-700 dark:text-slate-200">Nacional</span>
-                </label>
-                <label class="flex items-center gap-2 p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-emerald-50/50">
-                  <input type="checkbox" name="param-hol-type" value="bancario_cartorio" checked class="w-3.5 h-3.5 rounded text-emerald-600 cursor-pointer" />
-                  <span class="font-medium text-slate-700 dark:text-slate-200">Bancário / Cartorário</span>
-                </label>
-                <label class="flex items-center gap-2 p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-pointer hover:bg-emerald-50/50">
-                  <input type="checkbox" name="param-hol-type" value="facultativo" checked class="w-3.5 h-3.5 rounded text-emerald-600 cursor-pointer" />
-                  <span class="font-medium text-slate-700 dark:text-slate-200">Ponto Facultativo</span>
-                </label>
-              </div>
-            </div>
-
-            <!-- Simulador / Teste Interativo de Vencimento Efetivo -->
-            <div class="p-3.5 rounded-xl bg-amber-50/40 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 space-y-2.5">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-amber-950 dark:text-amber-200 flex items-center gap-1.5">
-                  <i data-lucide="calculator" class="w-4 h-4 text-amber-600"></i>
-                  <span>Simulador de Vencimento Efetivo & Aviso Prévio</span>
-                </span>
-                <span class="text-[10px] text-amber-700 dark:text-amber-400">Verifique na prática qualquer data do ano</span>
-              </div>
-
-              <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                <input
-                  type="date"
-                  id="sim-date-input"
-                  class="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-800 text-xs text-slate-900 dark:text-white font-medium"
-                />
-                <button
-                  type="button"
-                  id="btn-run-holiday-sim"
-                  class="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                >
-                  Testar Cálculo
-                </button>
-              </div>
-
-              <!-- Caixa de Resultado da Simulação -->
-              <div id="sim-result-box" class="p-3 rounded-lg bg-white dark:bg-slate-800 border border-amber-200 dark:border-amber-900/60 text-xs space-y-1 text-slate-700 dark:text-slate-300">
-                <p class="text-slate-400 text-[11px]">Selecione uma data acima (ex: final de semana, 19/03, Carnaval ou 27/07) e clique em "Testar Cálculo".</p>
-              </div>
-            </div>
-
-            <!-- Botões de Ação da Parametrização -->
-            <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
-              <button
-                type="button"
-                id="btn-reset-holiday-params"
-                class="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              >
-                Restaurar Parâmetros Padrão
-              </button>
-
-              <button
-                type="submit"
-                id="btn-save-holiday-params"
-                class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
-              >
-                <i data-lucide="check" class="w-3.5 h-3.5"></i>
-                <span>Salvar Parametrização</span>
-              </button>
-            </div>
-          </form>
-
-        </div>
-
-      </div>
-
-      <!-- Rodapé do Modal -->
-      <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end shrink-0">
-        <button
-          type="button"
-          id="btn-close-holidays-modal-bottom"
-          class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-        >
-          Fechar
-        </button>
-      </div>
-
-    </div>
-  </div>
-
-  <!-- ========================================================================= -->
-  <!-- MODAL: 3. GERENCIADOR DE DESPESAS (CATEGORIAS, FIXAS & ORÇAMENTO)         -->
-  <!-- ========================================================================= -->
-  <!-- ========================================================================= -->
-  <!-- MODAL: 3. GERENCIADOR DE DESPESAS FIXAS                                    -->
-  <!-- ========================================================================= -->
-  <div
-    id="expense-manager-modal"
-    class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs modal-backdrop"
-  >
-    <div class="bg-white dark:bg-slate-900 w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-6 animate-modal-in max-h-[92vh] flex flex-col my-auto">
-      
-      <!-- Cabeçalho do Modal -->
-      <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
-            <i data-lucide="pin" class="w-5 h-5"></i>
-          </div>
-          <div>
-            <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <span>Gerenciador de Despesas Fixas</span>
-              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                Apenas Despesas Fixas
-              </span>
-            </h3>
-            <p class="text-xs text-slate-500 dark:text-slate-400">
-              Controle centralizado, cadastro, edição e exclusão das despesas fixas recorrentes do cartório
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          id="btn-close-expense-manager-modal"
-          class="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-          title="Fechar Janela"
-        >
-          <i data-lucide="x" class="w-5 h-5"></i>
-        </button>
-      </div>
-
-      <!-- Conteúdo com Scroll -->
-      <div class="overflow-y-auto flex-1 py-4 pr-1 space-y-4">
-        
-        <!-- Mini-Cards de Despesas Fixas -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/40 flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
-              <i data-lucide="pin" class="w-5 h-5"></i>
-            </div>
-            <div>
-              <span class="text-[10px] uppercase font-bold text-emerald-800 dark:text-emerald-400 tracking-wider">Total Mensal Comprometido (Fixas)</span>
-              <h4 class="text-lg font-bold text-slate-900 dark:text-white" id="fixed-exp-total-monthly">R$ 0,00</h4>
-            </div>
-          </div>
-
-          <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
-              <i data-lucide="repeat" class="w-5 h-5"></i>
-            </div>
-            <div>
-              <span class="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Despesas Fixas Cadastradas</span>
-              <h4 class="text-lg font-bold text-slate-900 dark:text-white" id="fixed-exp-total-count">0 contas</h4>
-            </div>
-          </div>
-        </div>
-
-        <!-- Barra de Ações: Botão Adicionar Despesa Fixa e Lançar no Mês -->
-        <div class="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-          <div class="flex items-center gap-2">
-            <span class="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-              <i data-lucide="database" class="w-4 h-4 text-emerald-600"></i>
-              <span>Repositório de Despesas Fixas</span>
-            </span>
-            <span id="recurring-exp-badge" class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-              Salvas no Repositório
-            </span>
-          </div>
-
-          <div class="flex items-center gap-2 flex-wrap">
-            <!-- Botão Selecionar Todas -->
-            <button
-              type="button"
-              id="btn-select-all-recurring"
-              class="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 shadow-2xs"
-              title="Selecionar ou desmarcar todas as despesas fixas da lista"
-            >
-              <i data-lucide="check-square" class="w-3.5 h-3.5 text-emerald-600"></i>
-              <span id="btn-select-all-recurring-text">Selecionar Todas</span>
-            </button>
-
-            <!-- Botão Principal: Adicionar Despesa Fixa -->
-            <button
-              type="button"
-              id="btn-open-recurring-form"
-              class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
-              title="Cadastrar uma nova despesa fixa neste repositório"
-            >
-              <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
-              <span>+ Adicionar Despesa Fixa</span>
-            </button>
-
-            <!-- Botão Rápido: Lançar no Mês Selecionado -->
-            <button
-              type="button"
-              id="btn-launch-all-recurring"
-              class="px-3 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-slate-700 text-emerald-800 dark:text-emerald-200 font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
-              title="Lança todas as despesas deste repositório (ou as selecionadas) na lista de despesas do mês selecionado"
-            >
-              <i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i>
-              <span id="btn-launch-all-recurring-text">Lançar no Mês Atual</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Tabela de Despesas Fixas -->
-        <div class="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs">
-          <div class="overflow-x-auto max-h-80">
-            <table class="w-full text-xs text-left" id="fixed-bills-table">
-              <thead class="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 sticky top-0">
-                <tr>
-                  <th class="py-2.5 px-3 text-center w-10">
-                    <input
-                      type="checkbox"
-                      id="check-all-recurring-header"
-                      class="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer accent-emerald-600"
-                      title="Selecionar / Desmarcar Todas"
-                    />
-                  </th>
-                  <th class="py-2.5 px-3 font-semibold">Descrição</th>
-                  <th class="py-2.5 px-3 font-semibold text-center">Local</th>
-                  <th class="py-2.5 px-3 font-semibold">Categoria</th>
-                  <th class="py-2.5 px-3 font-semibold text-center">Vencimento Padrão</th>
-                  <th class="py-2.5 px-3 font-semibold text-right">Valor Base</th>
-                  <th class="py-2.5 px-3 font-semibold text-center">Ações</th>
-                </tr>
-              </thead>
-              <tbody id="fixed-bills-table-body" class="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
-                <!-- Injetado dinamicamente via JS -->
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <!-- Rodapé do Modal -->
-      <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end shrink-0">
-        <button
-          type="button"
-          id="btn-close-expense-manager-modal-bottom"
-          class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-        >
-          Fechar
-        </button>
-      </div>
-
     </div>
   </div>
 
@@ -2313,155 +2714,7 @@
     </div>
   </div>
 
-  <!-- ========================================================================= -->
-  <!-- MODAL: 4. GERENCIAR CATEGORIAS DE DESPESAS                                -->
-  <!-- ========================================================================= -->
-  <div
-    id="categories-modal"
-    class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs modal-backdrop"
-  >
-    <div class="bg-white dark:bg-slate-900 w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-6 animate-modal-in max-h-[92vh] flex flex-col my-auto">
-      
-      <!-- Cabeçalho do Modal de Categorias -->
-      <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
-            <i data-lucide="tags" class="w-5 h-5"></i>
-          </div>
-          <div>
-            <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <span>Gerenciar Categorias de Despesas</span>
-              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                Classificação Contábil
-              </span>
-            </h3>
-            <p class="text-xs text-slate-500 dark:text-slate-400">
-              Personalize, visualize em lista e edite as categorias de custos das contas do cartório
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          id="btn-close-categories-modal"
-          class="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-          title="Fechar Janela"
-        >
-          <i data-lucide="x" class="w-5 h-5"></i>
-        </button>
-      </div>
-
-      <!-- Conteúdo com Scroll -->
-      <div class="overflow-y-auto flex-1 py-4 pr-1 space-y-4">
-        
-        <!-- Form de Nova Categoria / Edição -->
-        <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700" id="category-form-card">
-          <div class="flex items-center justify-between mb-2.5">
-            <h4 id="category-form-title" class="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
-              <i data-lucide="plus-circle" class="w-3.5 h-3.5 text-emerald-600"></i>
-              <span id="category-form-title-text">Adicionar Nova Categoria de Despesa</span>
-            </h4>
-            <button
-              type="button"
-              id="btn-cancel-cat-form"
-              class="hidden text-[11px] font-semibold text-slate-500 hover:text-emerald-700 underline cursor-pointer"
-            >
-              Cancelar Edição / Nova
-            </button>
-          </div>
-
-          <form id="category-form" class="space-y-2.5">
-            <input type="hidden" id="cat-id" value="" />
-
-            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-              <div class="sm:col-span-8">
-                <label for="cat-name" class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Nome da Categoria *
-                </label>
-                <input
-                  type="text"
-                  id="cat-name"
-                  required
-                  placeholder="Ex: Softwares & TI, Manutenção, Limpeza..."
-                  class="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white font-medium focus:ring-1 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div class="sm:col-span-4">
-                <label for="cat-color" class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Cor de Destaque
-                </label>
-                <div class="flex items-center gap-2">
-                  <input
-                    type="color"
-                    id="cat-color"
-                    value="#059669"
-                    class="w-8 h-8 rounded-lg cursor-pointer border border-slate-200 dark:border-slate-700 p-0.5"
-                  />
-                  <span class="text-[11px] text-slate-500 font-mono" id="cat-color-hex">#059669</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="flex items-center justify-end gap-2 pt-1 border-t border-slate-200 dark:border-slate-700/60">
-              <button
-                type="submit"
-                id="btn-submit-category"
-                class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer active:scale-95"
-              >
-                <i data-lucide="check" class="w-3.5 h-3.5"></i>
-                <span id="btn-submit-category-text">Salvar Categoria</span>
-              </button>
-            </div>
-          </form>
-        </div>
-
-        <!-- Grade de Categorias Cadastradas com Barra de Ações -->
-        <div class="space-y-2.5">
-          <div class="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-            <div class="flex items-center gap-2">
-              <h4 class="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
-                <i data-lucide="layers" class="w-3.5 h-3.5 text-emerald-600"></i>
-                <span>Categorias Cadastradas</span>
-              </h4>
-              <span id="categories-count-badge" class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                0 categorias
-              </span>
-            </div>
-          </div>
-
-          <!-- Lista Estruturada de Categorias de Despesas -->
-          <div class="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs bg-white dark:bg-slate-900">
-            <div class="overflow-x-auto max-h-[380px]">
-              <table class="w-full text-xs text-left" id="categories-table">
-                <thead class="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 sticky top-0 z-10 border-b border-slate-200 dark:border-slate-800">
-                  <tr>
-                    <th class="py-2.5 px-3 font-semibold">Categoria</th>
-                    <th class="py-2.5 px-3 font-semibold text-center w-36">Cor de Destaque</th>
-                    <th class="py-2.5 px-3 font-semibold text-center w-28">Ações</th>
-                  </tr>
-                </thead>
-                <tbody id="categories-table-body" class="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
-                  <!-- Injetado dinamicamente via JS -->
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Rodapé do Modal de Categorias -->
-      <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end shrink-0">
-        <button
-          type="button"
-          id="btn-close-categories-modal-bottom"
-          class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-        >
-          Fechar
-        </button>
-      </div>
-
-    </div>
-  </div>
+  </div> <!-- FIM DO #app-wrapper (CONTEÚDO PRINCIPAL BLOQUEADO) -->
 
   <!-- ========================================================================= -->
   <!-- CONTAINER DE NOTIFICAÇÕES TOAST (FLUTUANTE)                               -->
@@ -2471,14 +2724,16 @@
   <!-- ========================================================================= -->
   <!-- SCRIPTS DA APLICAÇÃO (CARREGADOS NA ORDEM DE DEPENDÊNCIA)                 -->
   <!-- ========================================================================= -->
-  <script src="./js/config.js"></script>
-  <script src="./js/mockData.js"></script>
-  <script src="./js/storage.js"></script>
-  <script src="./js/billService.js"></script>
-  <script src="./js/chartService.js"></script>
-  <script src="./js/exportService.js"></script>
-  <script src="./js/ui.js"></script>
-  <script src="./js/app.js"></script>
+  <script src="./js/supabaseClient.js?v=20261130_auth"></script>
+  <script src="./js/authService.js?v=20261130_auth"></script>
+  <script src="./js/config.js?v=20261130_auth"></script>
+  <script src="./js/mockData.js?v=20261130_auth"></script>
+  <script src="./js/storage.js?v=20261130_auth"></script>
+  <script src="./js/billService.js?v=20261130_auth"></script>
+  <script src="./js/chartService.js?v=20261130_auth"></script>
+  <script src="./js/exportService.js?v=20261130_auth"></script>
+  <script src="./js/ui.js?v=20261130_auth"></script>
+  <script src="./js/app.js?v=20261130_auth"></script>
 
 </body>
 </html>

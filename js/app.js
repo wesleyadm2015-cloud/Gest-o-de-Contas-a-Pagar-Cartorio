@@ -21,7 +21,8 @@
         search: '',
         customStart: null,
         customEnd: null,
-        sortBy: 'dueDate_asc',
+        specificDate: null,
+        sortBy: 'paymentDate_desc',
         selectedYear: now.getFullYear(),
         selectedMonth: now.getMonth()
       };
@@ -37,12 +38,34 @@
         this.loadSavedState();
         window.UIManager.init();
         this.bindEvents();
-        await window.StorageService.getCategories();
-        await window.StorageService.getHolidayParams();
-        await window.StorageService.getHolidays();
-        window.UIManager.populateSelectOptions();
-        this.restoreUIState();
-        await this.loadData(true);
+        this.bindAuthEvents();
+
+        // 1. Inicializa o serviço de autenticação com Supabase
+        await window.AuthService.init({
+          onAuthenticated: async (user, profile) => {
+            window.UIManager.hideAuthScreen();
+            window.UIManager.updateHeaderUserProfile(profile);
+            window.UIManager.applyRoleAccess(profile?.role);
+
+            // Carrega categorias, parâmetros e contas apenas APÓS autenticação confirmada
+            await window.StorageService.getCategories();
+            await window.StorageService.getHolidayParams();
+            await window.StorageService.getHolidays();
+            window.UIManager.populateSelectOptions();
+            this.restoreUIState();
+            await this.loadData(true);
+          },
+          onUnauthenticated: () => {
+            window.UIManager.showLoginScreen();
+          },
+          onPasswordRecovery: (user) => {
+            window.UIManager.showResetPasswordScreen();
+            if (user?.email) {
+              const emailInput = document.getElementById('reset-pass-email');
+              if (emailInput) emailInput.value = user.email;
+            }
+          }
+        });
       } catch (err) {
         console.error('Falha na inicialização da aplicação:', err);
       }
@@ -74,7 +97,7 @@
         if (!raw) return;
         const state = JSON.parse(raw);
         if (state) {
-          if (state.activeTab && ['contas', 'relatorios'].includes(state.activeTab)) {
+          if (state.activeTab && ['contas', 'relatorios', 'usuarios', 'feriados', 'despesas-fixas', 'categorias'].includes(state.activeTab)) {
             this.activeTab = state.activeTab;
           }
           if (state.activeFilters && typeof state.activeFilters === 'object') {
@@ -87,6 +110,9 @@
             }
             if (this.activeFilters.selectedYear !== undefined) {
               this.activeFilters.selectedYear = Number(this.activeFilters.selectedYear);
+            }
+            if (this.activeFilters.sortBy === 'dueDate_asc') {
+              this.activeFilters.sortBy = 'paymentDate_desc';
             }
           }
           if (state.activeSidebarId) {
@@ -116,6 +142,18 @@
         selectYear.value = String(this.activeFilters.selectedYear);
       }
 
+      // Inicializa Data Inicial e Data Final do Gerador de Relatório por Categoria com o mês ativo
+      const catDateStart = document.getElementById('report-cat-date-start');
+      const catDateEnd = document.getElementById('report-cat-date-end');
+      if (catDateStart && catDateEnd && (!catDateStart.value || !catDateEnd.value)) {
+        const curY = this.activeFilters.selectedYear !== undefined ? Number(this.activeFilters.selectedYear) : new Date().getFullYear();
+        const curM = this.activeFilters.selectedMonth !== undefined ? Number(this.activeFilters.selectedMonth) : new Date().getMonth();
+        const pad = (n) => String(n).padStart(2, '0');
+        const lastDay = new Date(curY, curM + 1, 0).getDate();
+        if (!catDateStart.value) catDateStart.value = `${curY}-${pad(curM + 1)}-01`;
+        if (!catDateEnd.value) catDateEnd.value = `${curY}-${pad(curM + 1)}-${pad(lastDay)}`;
+      }
+
       const filterStatusSelect = document.getElementById('filter-status-select');
       if (filterStatusSelect && this.activeFilters.status) {
         filterStatusSelect.value = this.activeFilters.status;
@@ -124,6 +162,18 @@
       const filterLocSelect = document.getElementById('filter-location-select');
       if (filterLocSelect && this.activeFilters.location) {
         filterLocSelect.value = this.activeFilters.location;
+      }
+
+      const filterCatSelect = document.getElementById('filter-category-select') || document.getElementById('filter-category');
+      if (filterCatSelect && this.activeFilters.category) {
+        filterCatSelect.value = this.activeFilters.category;
+      }
+
+      const typedDateInput = document.getElementById('filter-typed-payment-date');
+      const clearTypedDateBtn = document.getElementById('btn-clear-typed-payment-date');
+      if (typedDateInput && this.activeFilters.specificDate) {
+        typedDateInput.value = window.AppConfig.utils.formatDate(this.activeFilters.specificDate);
+        if (clearTypedDateBtn) clearTypedDateBtn.classList.remove('hidden');
       }
 
       const sortBy = document.getElementById('sort-by');
@@ -199,7 +249,16 @@
      */
     async updateAdminSidebarBadges() {
       try {
-        const users = await window.StorageService.getUsers();
+        let users = [];
+        if (window.AuthService && window.AuthService.isMaster()) {
+          try {
+            users = await window.AuthService.listUsers();
+          } catch {
+            users = await window.StorageService.getUsers();
+          }
+        } else {
+          users = await window.StorageService.getUsers();
+        }
         const usersBadge = document.getElementById('sidebar-count-users');
         if (usersBadge) usersBadge.textContent = users.length;
 
@@ -282,6 +341,7 @@
       window.UIManager.renderMonthlyReport(monthlyData);
       window.UIManager.renderTopBillsReport(window.BillService.getTopBills(this.allBills, 5));
       this.updateReportSelectedMonthView();
+      this.updateCategoryReportPreview();
 
       // 6. Atualiza dados da Sidebar Lateral Esquerda
       window.UIManager.updateSidebarBadges(this.allBills);
@@ -299,48 +359,66 @@
     }
 
     /**
-     * Alterna entre as abas principais (Contas vs Relatórios)
-     * @param {'contas'|'relatorios'} tabName
+     * Alterna entre as páginas principais do sistema (SPA - Navegação Completa)
+     * @param {'contas'|'relatorios'|'usuarios'|'feriados'|'despesas-fixas'|'categorias'} tabName
      */
-    switchTab(tabName) {
+    switchTab(tabName = 'contas') {
       this.activeTab = tabName;
 
       const tabContasBtn = document.getElementById('tab-btn-contas');
       const tabRelatoriosBtn = document.getElementById('tab-btn-relatorios');
-      const viewContas = document.getElementById('view-contas');
-      const viewRelatorios = document.getElementById('view-relatorios');
+      const monthSelectorBar = document.getElementById('month-selector-bar');
+      const kpiSection = document.getElementById('kpi-section');
 
-      if (tabName === 'contas') {
-        if (tabContasBtn) {
+      const views = {
+        contas: document.getElementById('view-contas'),
+        relatorios: document.getElementById('view-relatorios'),
+        usuarios: document.getElementById('view-usuarios'),
+        feriados: document.getElementById('view-feriados'),
+        'despesas-fixas': document.getElementById('view-despesas-fixas'),
+        categorias: document.getElementById('view-categorias')
+      };
+
+      // 1. Alterna a visibilidade dos 7 containers de tela
+      Object.entries(views).forEach(([key, viewEl]) => {
+        if (viewEl) {
+          viewEl.classList.toggle('hidden', key !== tabName);
+        }
+      });
+
+      // 2. Controla a exibição das barras contextuais financeiras (Seletor de Mês e KPIs)
+      // Visíveis apenas nas telas financeiras analíticas (contas e relatórios)
+      const isFinancialView = tabName === 'contas' || tabName === 'relatorios';
+      if (monthSelectorBar) monthSelectorBar.classList.toggle('hidden', !isFinancialView);
+      if (kpiSection) kpiSection.classList.toggle('hidden', !isFinancialView);
+
+      // 3. Atualiza os botões superiores da barra de navegação (Contas a Pagar vs Relatórios)
+      if (tabContasBtn) {
+        if (tabName === 'contas') {
           tabContasBtn.classList.add('bg-white', 'dark:bg-slate-800', 'text-slate-900', 'dark:text-white', 'shadow-sm');
           tabContasBtn.classList.remove('text-slate-500', 'dark:text-slate-400');
-        }
-
-        if (tabRelatoriosBtn) {
-          tabRelatoriosBtn.classList.remove('bg-white', 'dark:bg-slate-800', 'text-slate-900', 'dark:text-white', 'shadow-sm');
-          tabRelatoriosBtn.classList.add('text-slate-500', 'dark:text-slate-400');
-        }
-
-        if (viewContas) viewContas.classList.remove('hidden');
-        if (viewRelatorios) viewRelatorios.classList.add('hidden');
-
-        if (this.activeSidebarId === 'sidebar-report-overview') {
-          this.activeSidebarId = 'sidebar-nav-all';
-        }
-      } else {
-        if (tabRelatoriosBtn) {
-          tabRelatoriosBtn.classList.add('bg-white', 'dark:bg-slate-800', 'text-slate-900', 'dark:text-white', 'shadow-sm');
-          tabRelatoriosBtn.classList.remove('text-slate-500', 'dark:text-slate-400');
-        }
-
-        if (tabContasBtn) {
+        } else {
           tabContasBtn.classList.remove('bg-white', 'dark:bg-slate-800', 'text-slate-900', 'dark:text-white', 'shadow-sm');
           tabContasBtn.classList.add('text-slate-500', 'dark:text-slate-400');
         }
+      }
 
-        if (viewContas) viewContas.classList.add('hidden');
-        if (viewRelatorios) viewRelatorios.classList.remove('hidden');
+      if (tabRelatoriosBtn) {
+        if (tabName === 'relatorios') {
+          tabRelatoriosBtn.classList.add('bg-white', 'dark:bg-slate-800', 'text-slate-900', 'dark:text-white', 'shadow-sm');
+          tabRelatoriosBtn.classList.remove('text-slate-500', 'dark:text-slate-400');
+        } else {
+          tabRelatoriosBtn.classList.remove('bg-white', 'dark:bg-slate-800', 'text-slate-900', 'dark:text-white', 'shadow-sm');
+          tabRelatoriosBtn.classList.add('text-slate-500', 'dark:text-slate-400');
+        }
+      }
 
+      // 4. Trata a navegação da barra lateral e o carregamento dos módulos específicos
+      if (tabName === 'contas') {
+        if (this.activeSidebarId === 'sidebar-report-overview' || this.activeSidebarId?.startsWith('sidebar-btn-')) {
+          this.activeSidebarId = 'sidebar-nav-all';
+        }
+      } else if (tabName === 'relatorios') {
         this.activeSidebarId = 'sidebar-report-overview';
 
         // Atualiza relatórios analíticos extras, gráfico de colunas de 12 meses e tabela do mês selecionado
@@ -350,6 +428,7 @@
         window.UIManager.renderMonthlyReport(monthlyData);
         window.UIManager.renderTopBillsReport(window.BillService.getTopBills(this.allBills, 5));
         this.updateReportSelectedMonthView();
+        this.updateCategoryReportPreview();
 
         // Atualiza tamanho dos gráficos
         setTimeout(() => {
@@ -357,16 +436,73 @@
             window.ChartService.refreshTheme();
           }
         }, 50);
+      } else if (tabName === 'usuarios') {
+        // Guarda de acesso: Apenas Master pode acessar o gerenciamento de usuários
+        if (window.AuthService && !window.AuthService.isMaster()) {
+          window.UIManager.showToast('Acesso restrito: apenas o usuário Master pode gerenciar acessos.', 'warning');
+          this.switchTab('contas');
+          return;
+        }
+
+        this.activeSidebarId = 'sidebar-btn-users';
+        if (window.AuthService) {
+          window.AuthService.listUsers().then((users) => {
+            window.UIManager.renderUsersList(users);
+            window.UIManager.resetUserForm();
+          }).catch(() => {
+            window.StorageService.getUsers().then((users) => {
+              window.UIManager.renderUsersList(users);
+              window.UIManager.resetUserForm();
+            });
+          });
+        } else {
+          window.StorageService.getUsers().then((users) => {
+            window.UIManager.renderUsersList(users);
+            window.UIManager.resetUserForm();
+          });
+        }
+      } else if (tabName === 'feriados') {
+        this.activeSidebarId = 'sidebar-btn-holidays';
+        const yearSelect = document.getElementById('holiday-filter-year');
+        const year = yearSelect ? yearSelect.value : (this.activeFilters.selectedYear || '2026');
+        window.StorageService.getHolidays(year).then((holidays) => {
+          window.UIManager.renderHolidaysList(holidays, year);
+        });
+        window.StorageService.getHolidayParams().then((params) => {
+          window.UIManager.renderHolidayParams(params);
+        });
+        window.UIManager.switchHolidaysTab('calendar');
+      } else if (tabName === 'despesas-fixas') {
+        this.activeSidebarId = 'sidebar-btn-expense-manager';
+        window.UIManager.populateSelectOptions();
+        window.StorageService.getRecurringBills().then((recurring) => {
+          window.UIManager.renderExpenseFixedBills(recurring);
+        });
+      } else if (tabName === 'categorias') {
+        this.activeSidebarId = 'sidebar-btn-manage-categories';
+        window.UIManager.populateSelectOptions();
+        window.StorageService.getCategories().then((categories) => {
+          window.UIManager.renderExpenseCategories(categories, this.allBills);
+          window.UIManager.resetCategoryForm();
+        });
       }
 
-      // Atualiza o destaque do botão ativo na Sidebar
+      // 5. Atualiza o destaque do botão ativo na Sidebar
+      document.querySelectorAll('.sidebar-nav-item').forEach((btn) => btn.classList.remove('active'));
       if (this.activeSidebarId) {
-        document.querySelectorAll('.sidebar-nav-item').forEach((btn) => btn.classList.remove('active'));
         const activeBtn = document.getElementById(this.activeSidebarId);
         if (activeBtn) activeBtn.classList.add('active');
       }
 
-      // Persiste a aba atual no LocalStorage
+      // 6. Rola suavemente até o topo da página para focar no novo conteúdo
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      // 7. Garante atualização dos ícones Lucide
+      if (window.lucide) {
+        window.lucide.createIcons();
+      }
+
+      // 8. Persiste a tela atual no LocalStorage
       this.saveCurrentState();
     }
 
@@ -495,15 +631,6 @@
         this.applyFiltersAndRender();
       });
 
-      // Botão Extrair Relatório do Mês Selecionado (Barra Superior de Navegação de Mês)
-      document.getElementById('btn-extract-month-report-main')?.addEventListener('click', () => {
-        const year = Number(this.activeFilters.selectedYear !== undefined ? this.activeFilters.selectedYear : new Date().getFullYear());
-        const monthIndex = Number(this.activeFilters.selectedMonth !== undefined ? this.activeFilters.selectedMonth : new Date().getMonth());
-        const monthName = (window.AppConfig.MONTH_NAMES && window.AppConfig.MONTH_NAMES[monthIndex]) || 'Mês';
-        const monthLabel = `${monthName} de ${year}`;
-        this.handleMonthPDF(year, monthIndex, monthLabel);
-      });
-
       // Datas Personalizadas
       document.getElementById('custom-date-start')?.addEventListener('change', (e) => {
         this.activeFilters.customStart = e.target.value;
@@ -528,8 +655,69 @@
         this.applyFiltersAndRender();
       });
 
-      // Ordenação
-      document.getElementById('sort-by')?.addEventListener('change', (e) => {
+      // Filtro por Categoria (Dropdown na barra de filtros)
+      const categorySelect = document.getElementById('filter-category-select') || document.getElementById('filter-category');
+      categorySelect?.addEventListener('change', (e) => {
+        this.activeFilters.category = e.target.value;
+        this.applyFiltersAndRender();
+      });
+
+      // Filtro para Digitar Data do Pagamento (com máscara automática DD/MM/AAAA)
+      const typedDateInput = document.getElementById('filter-typed-payment-date');
+      const clearTypedDateBtn = document.getElementById('btn-clear-typed-payment-date');
+
+      if (typedDateInput) {
+        typedDateInput.addEventListener('input', (e) => {
+          let v = e.target.value.replace(/\D/g, '');
+          if (v.length > 8) v = v.substring(0, 8);
+          if (v.length > 4) {
+            e.target.value = v.substring(0, 2) + '/' + v.substring(2, 4) + '/' + v.substring(4);
+          } else if (v.length > 2) {
+            e.target.value = v.substring(0, 2) + '/' + v.substring(2);
+          } else {
+            e.target.value = v;
+          }
+
+          if (clearTypedDateBtn) {
+            clearTypedDateBtn.classList.toggle('hidden', !e.target.value);
+          }
+
+          if (e.target.value.length === 10) {
+            const iso = this.parseBrazilianDateToISO(e.target.value);
+            if (iso) {
+              this.activeFilters.specificDate = iso;
+              window.UIManager.showToast(`Filtrando despesas pela data: ${e.target.value}`, 'info');
+              this.applyFiltersAndRender();
+            } else {
+              window.UIManager.showToast('Data inválida. Digite no formato DD/MM/AAAA.', 'warning');
+            }
+          } else if (this.activeFilters.specificDate) {
+            this.activeFilters.specificDate = null;
+            this.applyFiltersAndRender();
+          }
+        });
+
+        typedDateInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            typedDateInput.blur();
+          }
+        });
+      }
+
+      if (clearTypedDateBtn) {
+        clearTypedDateBtn.addEventListener('click', () => {
+          if (typedDateInput) typedDateInput.value = '';
+          this.activeFilters.specificDate = null;
+          clearTypedDateBtn.classList.add('hidden');
+          window.UIManager.showToast('Filtro de data limpo. Exibindo despesas do período.', 'info');
+          this.applyFiltersAndRender();
+        });
+      }
+
+      // Ordenação das Contas (Dropdown)
+      const sortBySelect = document.getElementById('sort-by');
+      sortBySelect?.addEventListener('change', (e) => {
         this.activeFilters.sortBy = e.target.value;
         this.applyFiltersAndRender();
       });
@@ -757,12 +945,48 @@
           window.UIManager.closeStatementModal();
         }
       });
+      // Ação: Baixar Arquivo PDF diretamente para o dispositivo
+      const handleDownloadStatementPDF = () => {
+        const stmtData = window.UIManager.currentStatementData;
+        const bills = stmtData?.bills || this.filteredBills || this.allBills || [];
+        const kpis = stmtData?.kpis || window.BillService.calculateKPIs(bills, 'todos');
+        const options = stmtData?.options || {};
+
+        if (bills.length === 0) {
+          window.UIManager.showToast('Nenhuma despesa para gerar o PDF.', 'warning');
+          return;
+        }
+
+        try {
+          const success = window.ExportService.downloadPDF(bills, kpis, options);
+          if (success) {
+            window.UIManager.showToast('Arquivo PDF baixado com sucesso!', 'success');
+          } else {
+            window.print();
+          }
+        } catch (err) {
+          console.error('Erro ao gerar download do PDF:', err);
+          window.UIManager.showToast('Erro ao baixar o PDF. Abrindo diálogo de impressão...', 'warning');
+          window.print();
+        }
+      };
+
+      document.getElementById('btn-download-statement-pdf')?.addEventListener('click', handleDownloadStatementPDF);
+
       document.getElementById('btn-print-statement')?.addEventListener('click', () => {
         window.print();
       });
       document.getElementById('btn-export-statement-excel')?.addEventListener('click', () => {
         const stmtData = window.UIManager.currentStatementData;
-        if (stmtData && stmtData.options && stmtData.options.isMonthReport) {
+        if (stmtData && stmtData.options && stmtData.options.isCategoryReport) {
+          const cat = ((stmtData.options.categoryLabel || stmtData.options.category) || 'categoria').replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
+          const rangeText = (stmtData.options.startDate && stmtData.options.endDate)
+            ? `${stmtData.options.startDate}_a_${stmtData.options.endDate}`
+            : 'periodo';
+          const filename = `relatorio_independente_${cat}_${rangeText}.csv`;
+          window.ExportService.exportToCSV(stmtData.bills, filename);
+          window.UIManager.showToast('Planilha Excel (.csv) exportada com sucesso!', 'success');
+        } else if (stmtData && stmtData.options && stmtData.options.isMonthReport) {
           window.ExportService.exportMonthToExcel(
             this.allBills,
             stmtData.options.year,
@@ -841,6 +1065,53 @@
       // 5. Seleção do Mês no Relatório: Atualiza a tabela com todas as despesas daquele mês (Somente Visualização)
       document.getElementById('select-report-month')?.addEventListener('change', () => {
         this.updateReportSelectedMonthView();
+      });
+
+      // =========================================================================
+      // EVENTOS DO GERADOR DE RELATÓRIO POR CATEGORIA & PERÍODO (RELATÓRIO INDEPENDENTE)
+      // =========================================================================
+      // Botão Gerar Relatório na Tela / PDF
+      document.getElementById('btn-generate-category-report')?.addEventListener('click', () => {
+        const params = this.getCategoryReportParams();
+        if (!params) return;
+
+        if (params.categoryMissing) {
+          window.UIManager.showToast('Por favor, selecione uma Categoria específica para gerar este relatório independente.', 'warning');
+          document.getElementById('report-cat-select')?.focus();
+          return;
+        }
+
+        if (params.datesMissing) {
+          window.UIManager.showToast('Por favor, informe a Data Inicial e a Data Final do período desejado.', 'warning');
+          if (!params.startDate) document.getElementById('report-cat-date-start')?.focus();
+          else document.getElementById('report-cat-date-end')?.focus();
+          return;
+        }
+
+        if (params.invalidRange) {
+          window.UIManager.showToast('A Data Inicial não pode ser superior à Data Final.', 'warning');
+          return;
+        }
+
+        const matchingBills = window.BillService.getBillsForCategoryReport(this.allBills, params);
+        const kpis = window.BillService.calculateKPIsFromList(matchingBills);
+
+        window.UIManager.openStatementModal(matchingBills, kpis, {
+          isCategoryReport: true,
+          category: params.category,
+          categoryLabel: params.categoryLabel,
+          periodLabel: params.periodLabel,
+          startDate: params.startDate,
+          endDate: params.endDate,
+          year: params.year,
+          monthIndex: params.month
+        });
+
+        if (matchingBills.length === 0) {
+          window.UIManager.showToast(`Nenhuma despesa encontrada para a categoria "${params.categoryLabel}" no período informado.`, 'info');
+        } else {
+          window.UIManager.showToast(`Relatório independente da categoria "${params.categoryLabel}" gerado com ${matchingBills.length} despesa(s)!`, 'success');
+        }
       });
 
       // Submissão do Formulário de Conta (Criar / Editar)
@@ -1405,8 +1676,39 @@
         });
       }
 
+      // Dropdown do Botão Único de Exportação (PDF e CSV)
+      const exportToggle = document.getElementById('btn-export-dropdown-toggle');
+      const exportMenu = document.getElementById('export-dropdown-menu');
+      const exportContainer = document.getElementById('export-dropdown-container');
+      const exportChevron = document.getElementById('export-dropdown-chevron');
+
+      const closeExportMenu = () => {
+        if (exportMenu && !exportMenu.classList.contains('hidden')) {
+          exportMenu.classList.add('hidden');
+          if (exportChevron) exportChevron.style.transform = 'rotate(0deg)';
+        }
+      };
+
+      if (exportToggle && exportMenu) {
+        exportToggle.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const isClosed = exportMenu.classList.contains('hidden');
+          exportMenu.classList.toggle('hidden');
+          if (exportChevron) {
+            exportChevron.style.transform = isClosed ? 'rotate(180deg)' : 'rotate(0deg)';
+          }
+        });
+
+        document.addEventListener('click', (e) => {
+          if (exportContainer && !exportContainer.contains(e.target)) {
+            closeExportMenu();
+          }
+        });
+      }
+
       // Exportação CSV (Contas Filtradas na Tela)
       document.getElementById('btn-export-csv')?.addEventListener('click', () => {
+        closeExportMenu();
         const bills = this.filteredBills || [];
         if (bills.length === 0) {
           window.UIManager.showToast('Nenhuma despesa encontrada com os filtros atuais para exportar.', 'warning');
@@ -1423,6 +1725,7 @@
       });
 
       document.getElementById('btn-export-csv-report')?.addEventListener('click', () => {
+        closeExportMenu();
         const bills = this.filteredBills || [];
         if (bills.length === 0) {
           window.UIManager.showToast('Nenhuma despesa para exportar.', 'warning');
@@ -1434,8 +1737,11 @@
 
       // 1. Exportar PDF das Contas Atualmente Filtradas
       document.getElementById('btn-export-pdf')?.addEventListener('click', () => {
+        closeExportMenu();
         this.handleExportCurrentPDF();
       });
+
+
 
       // 2. Copiar Resumo Formatado (Compatibilidade)
       document.getElementById('btn-copy-summary')?.addEventListener('click', async () => {
@@ -1464,24 +1770,17 @@
       });
 
       // =========================================================================
-      // EVENTOS: 1. CADASTRO DE USUÁRIOS
+      // EVENTOS: 1. CADASTRO DE USUÁRIOS (PÁGINA DEDICADA)
       // =========================================================================
-      document.getElementById('sidebar-btn-users')?.addEventListener('click', async () => {
-        const users = await window.StorageService.getUsers();
-        window.UIManager.renderUsersList(users);
-        window.UIManager.openUsersModal();
+      document.getElementById('sidebar-btn-users')?.addEventListener('click', () => {
+        this.switchTab('usuarios');
       });
 
       document.getElementById('btn-close-users-modal')?.addEventListener('click', () => {
-        window.UIManager.closeUsersModal();
+        this.switchTab('contas');
       });
       document.getElementById('btn-close-users-modal-bottom')?.addEventListener('click', () => {
-        window.UIManager.closeUsersModal();
-      });
-      document.getElementById('users-modal')?.addEventListener('click', (e) => {
-        if (e.target.id === 'users-modal') {
-          window.UIManager.closeUsersModal();
-        }
+        this.switchTab('contas');
       });
       document.getElementById('btn-reset-user-form')?.addEventListener('click', () => {
         window.UIManager.resetUserForm();
@@ -1489,36 +1788,111 @@
 
       document.getElementById('user-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const id = document.getElementById('user-id').value;
-        const name = document.getElementById('user-name').value.trim();
-        const email = document.getElementById('user-email').value.trim();
-        const role = document.getElementById('user-role').value;
-        const location = document.getElementById('user-location').value;
-        const status = document.getElementById('user-status').value;
-
-        if (!name || !email) {
-          window.UIManager.showToast('Por favor, informe o nome e o e-mail do usuário.', 'warning');
+        if (window.AuthService && !window.AuthService.isMaster()) {
+          window.UIManager.showToast('Apenas administradores com papel Master podem cadastrar/convidar usuários.', 'warning');
           return;
         }
 
-        await window.StorageService.saveUser({ id, name, email, role, location, status });
-        window.UIManager.showToast(id ? 'Usuário atualizado com sucesso!' : 'Novo usuário cadastrado com sucesso!', 'success');
-        window.UIManager.resetUserForm();
-        const updatedUsers = await window.StorageService.getUsers();
-        window.UIManager.renderUsersList(updatedUsers);
-        this.updateAdminSidebarBadges();
+        const name = document.getElementById('user-name')?.value.trim();
+        const email = document.getElementById('user-email')?.value.trim();
+        const role = document.getElementById('user-role')?.value || 'operador';
+        const submitBtn = document.getElementById('btn-submit-user');
+        const submitText = document.getElementById('btn-submit-user-text');
+
+        if (!name || !email) {
+          window.UIManager.showToast('Por favor, informe o nome completo e o e-mail do usuário.', 'warning');
+          return;
+        }
+
+        if (submitBtn) submitBtn.disabled = true;
+        if (submitText) submitText.textContent = 'Enviando convite...';
+
+        try {
+          if (window.AuthService) {
+            await window.AuthService.inviteUser({ nome: name, email, role });
+          } else {
+            await window.StorageService.saveUser({ name, email, role });
+          }
+
+          window.UIManager.showToast(`Convite enviado com sucesso para ${email}!`, 'success', 4500);
+          document.getElementById('user-name').value = '';
+          document.getElementById('user-email').value = '';
+          document.getElementById('user-role').value = 'operador';
+
+          const updatedUsers = window.AuthService ? await window.AuthService.listUsers() : await window.StorageService.getUsers();
+          window.UIManager.renderUsersList(updatedUsers);
+          this.updateAdminSidebarBadges();
+        } catch (err) {
+          console.error('Erro ao convidar usuário:', err);
+          window.UIManager.showToast(err.message || 'Erro ao cadastrar e convidar usuário.', 'error', 5000);
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
+          if (submitText) submitText.textContent = 'Cadastrar e Enviar Convite';
+        }
       });
 
       document.getElementById('users-table-body')?.addEventListener('click', async (e) => {
+        const toggleBtn = e.target.closest('.btn-toggle-user-status');
+        const resendBtn = e.target.closest('.btn-resend-user-invite');
         const editBtn = e.target.closest('.btn-edit-user');
         const deleteBtn = e.target.closest('.btn-delete-user');
 
+        // 1. Alternar Status (Ativar / Inativar)
+        if (toggleBtn) {
+          const userId = toggleBtn.dataset.userId;
+          const userName = toggleBtn.dataset.userName || 'este usuário';
+          const isCurrentActive = toggleBtn.dataset.currentActive === 'true';
+          const nextActive = !isCurrentActive;
+
+          try {
+            if (window.AuthService) {
+              await window.AuthService.toggleUserStatus(userId, nextActive);
+            }
+            window.UIManager.showToast(
+              nextActive ? `Acesso de "${userName}" reativado!` : `Acesso de "${userName}" inativado com sucesso.`,
+              'success'
+            );
+            const updatedUsers = window.AuthService ? await window.AuthService.listUsers() : await window.StorageService.getUsers();
+            window.UIManager.renderUsersList(updatedUsers);
+          } catch (err) {
+            window.UIManager.showToast(err.message || 'Erro ao alterar status do usuário.', 'error');
+          }
+          return;
+        }
+
+        // 2. Reenviar Link de Convite / Senha
+        if (resendBtn) {
+          const userEmail = resendBtn.dataset.userEmail;
+          const userName = resendBtn.dataset.userName || 'o usuário';
+
+          try {
+            if (window.AuthService) {
+              await window.AuthService.resendInviteLink(userEmail);
+            }
+            window.UIManager.showToast(`Link para definição de senha enviado para ${userEmail}!`, 'success', 4500);
+          } catch (err) {
+            window.UIManager.showToast(err.message || 'Erro ao reenviar e-mail.', 'error');
+          }
+          return;
+        }
+
+        // 3. Abrir Tela de Edição
         if (editBtn) {
           const userId = editBtn.dataset.userId || editBtn.getAttribute('data-user-id') || editBtn.closest('tr')?.dataset?.userId;
-          const users = await window.StorageService.getUsers();
+          let users = [];
+          if (window.AuthService) {
+            try {
+              users = await window.AuthService.listUsers();
+            } catch {
+              users = await window.StorageService.getUsers();
+            }
+          } else {
+            users = await window.StorageService.getUsers();
+          }
+
           let user = users.find((u) => String(u.id) === String(userId));
           if (!user && userId) {
-            user = users.find((u) => u.email === userId || u.name === userId);
+            user = users.find((u) => u.email === userId || u.name === userId || u.nome === userId);
           }
           if (user) {
             window.UIManager.openEditUserModal(user);
@@ -1528,15 +1902,25 @@
           return;
         }
 
+        // 4. Excluir Usuário
         if (deleteBtn) {
           const userId = deleteBtn.dataset.userId || deleteBtn.getAttribute('data-user-id') || deleteBtn.closest('tr')?.dataset?.userId;
           const userName = deleteBtn.dataset.userName || 'este usuário';
-          if (confirm(`Tem certeza de que deseja remover o usuário "${userName}"?`)) {
-            await window.StorageService.deleteUser(userId);
-            window.UIManager.showToast('Usuário removido com sucesso!', 'success');
-            const updatedUsers = await window.StorageService.getUsers();
-            window.UIManager.renderUsersList(updatedUsers);
-            this.updateAdminSidebarBadges();
+
+          if (confirm(`Tem certeza de que deseja remover o usuário "${userName}" do sistema?`)) {
+            try {
+              if (window.AuthService) {
+                await window.AuthService.deleteUser(userId);
+              } else {
+                await window.StorageService.deleteUser(userId);
+              }
+              window.UIManager.showToast('Usuário removido com sucesso!', 'success');
+              const updatedUsers = window.AuthService ? await window.AuthService.listUsers() : await window.StorageService.getUsers();
+              window.UIManager.renderUsersList(updatedUsers);
+              this.updateAdminSidebarBadges();
+            } catch (err) {
+              window.UIManager.showToast(err.message || 'Erro ao remover usuário.', 'error');
+            }
           }
           return;
         }
@@ -1557,7 +1941,7 @@
         }
       });
 
-      // Fechar modais com a tecla Escape
+      // Fechar modais secundários sobrepostos com a tecla Escape
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
           // Modais secundários / de topo primeiro
@@ -1596,26 +1980,6 @@
             window.UIManager.closeDailyAlertModal();
             return;
           }
-          const expModal = document.getElementById('expense-manager-modal');
-          if (expModal && !expModal.classList.contains('hidden')) {
-            window.UIManager.closeExpenseManagerModal();
-            return;
-          }
-          const catModal = document.getElementById('categories-modal');
-          if (catModal && !catModal.classList.contains('hidden')) {
-            window.UIManager.closeCategoriesModal();
-            return;
-          }
-          const usersModal = document.getElementById('users-modal');
-          if (usersModal && !usersModal.classList.contains('hidden')) {
-            window.UIManager.closeUsersModal();
-            return;
-          }
-          const holModal = document.getElementById('holidays-modal');
-          if (holModal && !holModal.classList.contains('hidden')) {
-            window.UIManager.closeHolidaysModal();
-            return;
-          }
         }
       });
 
@@ -1630,33 +1994,48 @@
       // Atualização dinâmica do badge de Perfil ao trocar a função
       document.getElementById('modal-edit-user-role')?.addEventListener('change', (e) => {
         const roleVal = e.target.value;
-        const roleMeta = (window.AppConfig.USER_ROLES && window.AppConfig.USER_ROLES[roleVal]) || { label: roleVal };
         const badgeEl = document.getElementById('modal-edit-user-badge-role');
-        if (badgeEl) badgeEl.textContent = roleMeta.label;
+        if (badgeEl) {
+          badgeEl.textContent = roleVal === 'master' ? 'Master' : 'Operador';
+          badgeEl.className = `text-[10px] font-bold px-2 py-0.5 rounded-full ${
+            roleVal === 'master'
+              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+              : 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300'
+          }`;
+        }
       });
 
       // Submissão do Formulário na Tela Dedicada de Edição
       document.getElementById('modal-edit-user-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const id = document.getElementById('modal-edit-user-id').value;
-        const name = document.getElementById('modal-edit-user-name').value.trim();
-        const email = document.getElementById('modal-edit-user-email').value.trim();
-        const role = document.getElementById('modal-edit-user-role').value;
-        const location = document.getElementById('modal-edit-user-location').value;
-        const status = document.getElementById('modal-edit-user-status').value;
+        const id = document.getElementById('modal-edit-user-id')?.value;
+        const name = document.getElementById('modal-edit-user-name')?.value.trim();
+        const role = document.getElementById('modal-edit-user-role')?.value;
+        const statusVal = document.getElementById('modal-edit-user-status')?.value;
+        const ativo = statusVal === 'ativo';
 
-        if (!name || !email) {
-          window.UIManager.showToast('Por favor, preencha o nome e o e-mail do usuário.', 'warning');
+        if (!name) {
+          window.UIManager.showToast('Por favor, informe o nome do usuário.', 'warning');
           return;
         }
 
-        await window.StorageService.saveUser({ id, name, email, role, location, status });
-        window.UIManager.showToast(`Informações de "${name}" atualizadas com sucesso!`, 'success');
-        window.UIManager.closeEditUserModal();
+        try {
+          if (window.AuthService) {
+            await window.AuthService.updateProfile(id, { nome: name, role, ativo });
+          } else {
+            await window.StorageService.saveUser({ id, name, role, status: statusVal });
+          }
 
-        const updatedUsers = await window.StorageService.getUsers();
-        window.UIManager.renderUsersList(updatedUsers);
-        this.updateAdminSidebarBadges();
+          window.UIManager.showToast(`Informações de "${name}" atualizadas com sucesso!`, 'success');
+          window.UIManager.closeEditUserModal();
+
+          const updatedUsers = window.AuthService ? await window.AuthService.listUsers() : await window.StorageService.getUsers();
+          window.UIManager.renderUsersList(updatedUsers);
+          this.updateAdminSidebarBadges();
+        } catch (err) {
+          console.error('Erro ao atualizar usuário:', err);
+          window.UIManager.showToast(err.message || 'Erro ao atualizar dados do usuário.', 'error');
+        }
       });
 
       // =========================================================================
@@ -1669,25 +2048,15 @@
         window.UIManager.renderHolidaysList(holidays, year);
       };
 
-      document.getElementById('sidebar-btn-holidays')?.addEventListener('click', async () => {
-        const currentYear = this.activeFilters.selectedYear || '2026';
-        await loadAndRenderHolidays();
-        const params = await window.StorageService.getHolidayParams();
-        window.UIManager.renderHolidayParams(params);
-        window.UIManager.switchHolidaysTab('calendar');
-        window.UIManager.openHolidaysModal(currentYear);
+      document.getElementById('sidebar-btn-holidays')?.addEventListener('click', () => {
+        this.switchTab('feriados');
       });
 
       document.getElementById('btn-close-holidays-modal')?.addEventListener('click', () => {
-        window.UIManager.closeHolidaysModal();
+        this.switchTab('contas');
       });
       document.getElementById('btn-close-holidays-modal-bottom')?.addEventListener('click', () => {
-        window.UIManager.closeHolidaysModal();
-      });
-      document.getElementById('holidays-modal')?.addEventListener('click', (e) => {
-        if (e.target.id === 'holidays-modal') {
-          window.UIManager.closeHolidaysModal();
-        }
+        this.switchTab('contas');
       });
 
       // Alternância de abas no Modal de Feriados (Calendário vs Parametrização)
@@ -1838,8 +2207,8 @@
         nameInput.value = '';
         await loadAndRenderHolidays();
         this.updateAdminSidebarBadges();
-        // Recalcula alerta diário e filtros pois a data útil pode ter mudado
-        this.applyFiltersAndRender();
+        // Recalcula alerta diário, vencimentos efetivos e filtros pois a regra de dias úteis foi atualizada
+        await this.loadData();
       });
 
       document.getElementById('holidays-table-body')?.addEventListener('click', async (e) => {
@@ -1849,10 +2218,10 @@
           const holName = deleteBtn.dataset.holidayName || 'este feriado';
           if (confirm(`Deseja remover o feriado "${holName}"?`)) {
             await window.StorageService.deleteHoliday(holId);
-            window.UIManager.showToast('Feriado removido com sucesso!', 'success');
+            window.UIManager.showToast('Feriado removido! Vencimentos e lembretes recalculados.', 'success');
             await loadAndRenderHolidays();
             this.updateAdminSidebarBadges();
-            this.applyFiltersAndRender();
+            await this.loadData();
           }
         }
       });
@@ -1862,55 +2231,39 @@
         const year = yearSelect ? yearSelect.value : null;
         if (confirm('Deseja restaurar os feriados oficiais padrão de São José dos Campos e do Brasil?')) {
           await window.StorageService.resetDefaultHolidays(year);
-          window.UIManager.showToast('Feriados oficiais padrão restaurados com sucesso!', 'success');
+          window.UIManager.showToast('Feriados oficiais padrão restaurados! Vencimentos recalculados.', 'success');
           await loadAndRenderHolidays();
           this.updateAdminSidebarBadges();
-          this.applyFiltersAndRender();
+          await this.loadData();
         }
       });
 
       // =========================================================================
       // EVENTOS: 3. GERENCIADOR DE DESPESAS FIXAS (EXCLUSIVO PARA CONTAS FIXAS)
       // =========================================================================
-      document.getElementById('sidebar-btn-expense-manager')?.addEventListener('click', async () => {
-        window.UIManager.populateSelectOptions();
-        const recurringBills = await window.StorageService.getRecurringBills();
-        window.UIManager.renderExpenseFixedBills(recurringBills);
-        window.UIManager.openExpenseManagerModal();
+      document.getElementById('sidebar-btn-expense-manager')?.addEventListener('click', () => {
+        this.switchTab('despesas-fixas');
       });
 
       document.getElementById('btn-close-expense-manager-modal')?.addEventListener('click', () => {
-        window.UIManager.closeExpenseManagerModal();
+        this.switchTab('contas');
       });
       document.getElementById('btn-close-expense-manager-modal-bottom')?.addEventListener('click', () => {
-        window.UIManager.closeExpenseManagerModal();
-      });
-      document.getElementById('expense-manager-modal')?.addEventListener('click', (e) => {
-        if (e.target.id === 'expense-manager-modal') {
-          window.UIManager.closeExpenseManagerModal();
-        }
+        this.switchTab('contas');
       });
 
       // =========================================================================
-      // EVENTOS: 4. GERENCIAR CATEGORIAS DE DESPESAS (LISTA E FORMULÁRIO)
+      // EVENTOS: 4. GERENCIAR CATEGORIAS DE DESPESAS (PÁGINA DEDICADA)
       // =========================================================================
-      document.getElementById('sidebar-btn-manage-categories')?.addEventListener('click', async () => {
-        window.UIManager.populateSelectOptions();
-        const categories = await window.StorageService.getCategories();
-        window.UIManager.renderExpenseCategories(categories, this.allBills);
-        window.UIManager.openCategoriesModal();
+      document.getElementById('sidebar-btn-manage-categories')?.addEventListener('click', () => {
+        this.switchTab('categorias');
       });
 
       document.getElementById('btn-close-categories-modal')?.addEventListener('click', () => {
-        window.UIManager.closeCategoriesModal();
+        this.switchTab('contas');
       });
       document.getElementById('btn-close-categories-modal-bottom')?.addEventListener('click', () => {
-        window.UIManager.closeCategoriesModal();
-      });
-      document.getElementById('categories-modal')?.addEventListener('click', (e) => {
-        if (e.target.id === 'categories-modal') {
-          window.UIManager.closeCategoriesModal();
-        }
+        this.switchTab('contas');
       });
 
       // Mudança de Cor no formulário de categoria
@@ -2293,6 +2646,19 @@
         const monthBills = window.BillService.getMonthBills(this.allBills, currentYear, currentMonth);
         const currentMonthTotal = monthBills.reduce((s, b) => s + (Number(b.amount) || 0), 0);
         window.UIManager.renderExpenseBudget({ monthlyBudget, alertThreshold }, currentMonthTotal);
+      });
+
+
+
+
+
+      // =========================================================================
+      // NAVEGAÇÃO DE RETORNO (VOLTAR PARA CONTAS A PAGAR)
+      // =========================================================================
+      document.querySelectorAll('.btn-nav-back-contas').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.switchTab('contas');
+        });
       });
     }
 
@@ -2683,6 +3049,82 @@
     }
 
     /**
+     * Extrai e formata os parâmetros selecionados no Gerador de Relatório por Categoria (Relatório Independente)
+     * @returns {Object}
+     */
+    getCategoryReportParams() {
+      const catSelect = document.getElementById('report-cat-select');
+      const dateStartInput = document.getElementById('report-cat-date-start');
+      const dateEndInput = document.getElementById('report-cat-date-end');
+
+      const rawCategory = catSelect ? catSelect.value : '';
+      const category = (rawCategory && rawCategory !== 'todas') ? rawCategory.trim() : '';
+      const startDate = dateStartInput ? dateStartInput.value : null;
+      const endDate = dateEndInput ? dateEndInput.value : null;
+      const status = 'todos';
+
+      const categoryMissing = !category;
+      const datesMissing = !startDate || !endDate;
+      const invalidRange = Boolean(startDate && endDate && startDate > endDate);
+
+      let periodLabel = '';
+      if (startDate && endDate) {
+        if (startDate === endDate) {
+          periodLabel = window.AppConfig.utils.formatDate(startDate);
+        } else {
+          periodLabel = `${window.AppConfig.utils.formatDate(startDate)} até ${window.AppConfig.utils.formatDate(endDate)}`;
+        }
+      } else if (startDate) {
+        periodLabel = `A partir de ${window.AppConfig.utils.formatDate(startDate)}`;
+      } else if (endDate) {
+        periodLabel = `Até ${window.AppConfig.utils.formatDate(endDate)}`;
+      } else {
+        periodLabel = 'Período não especificado';
+      }
+
+      let categoryLabel = 'Categoria não selecionada';
+      if (category) {
+        const catMeta = window.AppConfig.CATEGORIES ? window.AppConfig.CATEGORIES[category] : null;
+        if (catMeta && catMeta.label) {
+          categoryLabel = catMeta.label;
+        } else if (catSelect && catSelect.selectedOptions && catSelect.selectedOptions[0]) {
+          categoryLabel = catSelect.selectedOptions[0].textContent.replace(/^[^\w\sÀ-ÿ]+/u, '').trim();
+        } else {
+          categoryLabel = category;
+        }
+      }
+
+      let year = new Date().getFullYear();
+      let month = new Date().getMonth();
+      if (startDate) {
+        const parts = startDate.split('-');
+        year = parseInt(parts[0], 10);
+        month = parseInt(parts[1], 10) - 1;
+      }
+
+      return {
+        category,
+        categoryLabel,
+        startDate,
+        endDate,
+        periodLabel,
+        status,
+        year,
+        month,
+        categoryMissing,
+        datesMissing,
+        invalidRange
+      };
+    }
+
+    /**
+     * Atualiza o contador de prévia em tempo real no Gerador de Relatório por Categoria
+     */
+    updateCategoryReportPreview() {
+      // Prévia removida da interface
+    }
+
+    /**
      * Filtra apenas contas urgentes (atrasadas ou vencendo hoje)
      */
     filterUrgentOnly() {
@@ -2733,7 +3175,8 @@
         search: '',
         customStart: null,
         customEnd: null,
-        sortBy: 'dueDate_asc',
+        specificDate: null,
+        sortBy: 'paymentDate_desc',
         selectedYear: this.activeFilters?.selectedYear !== undefined ? this.activeFilters.selectedYear : now.getFullYear(),
         selectedMonth: this.activeFilters?.selectedMonth !== undefined ? this.activeFilters.selectedMonth : now.getMonth(),
         ...overrides
@@ -2748,8 +3191,21 @@
       const filterLocSelect = document.getElementById('filter-location-select');
       if (filterLocSelect) filterLocSelect.value = this.activeFilters.location;
 
+      const filterCatSelect = document.getElementById('filter-category-select') || document.getElementById('filter-category');
+      if (filterCatSelect) filterCatSelect.value = this.activeFilters.category || 'todos';
+
       const sortBy = document.getElementById('sort-by');
-      if (sortBy) sortBy.value = 'dueDate_asc';
+      if (sortBy) {
+        const opt = sortBy.querySelector('option[data-dynamic-date="true"]');
+        if (opt) opt.remove();
+        sortBy.value = 'paymentDate_desc';
+      }
+
+      const typedDateInput = document.getElementById('filter-typed-payment-date');
+      if (typedDateInput) typedDateInput.value = '';
+      const clearTypedDateBtn = document.getElementById('btn-clear-typed-payment-date');
+      if (clearTypedDateBtn) clearTypedDateBtn.classList.add('hidden');
+      this.activeFilters.specificDate = null;
 
       document.querySelectorAll('.btn-period-filter').forEach((btn) => {
         const isSelected = btn.dataset.period === this.activeFilters.period;
@@ -2767,6 +3223,168 @@
      */
     resetFilters() {
       this.resetFiltersKeep({});
+    }
+
+    /**
+     * Vincula todos os ouvintes de eventos do fluxo de autenticação e controle de acesso
+     */
+    bindAuthEvents() {
+      // 1. Alternância de visibilidade de senha (Login)
+      document.getElementById('btn-toggle-login-pass')?.addEventListener('click', () => {
+        const input = document.getElementById('login-password');
+        const icon = document.getElementById('login-pass-icon');
+        if (!input) return;
+        const isPass = input.type === 'password';
+        input.type = isPass ? 'text' : 'password';
+        if (icon) {
+          icon.setAttribute('data-lucide', isPass ? 'eye-off' : 'eye');
+          if (window.lucide) window.lucide.createIcons();
+        }
+      });
+
+      // 2. Submissão do Formulário de Login
+      document.getElementById('form-login')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = document.getElementById('login-email')?.value.trim();
+        const pass = document.getElementById('login-password')?.value.trim();
+        const btn = document.getElementById('btn-submit-login');
+        const btnText = document.getElementById('btn-submit-login-text');
+        const alertBox = document.getElementById('login-alert') || document.getElementById('login-error-message');
+        const alertText = document.getElementById('login-alert-text') || alertBox;
+
+        if (alertBox) alertBox.classList.add('hidden');
+        if (btn) btn.disabled = true;
+        if (btnText) btnText.textContent = 'Autenticando...';
+
+        try {
+          const { user, profile } = await window.AuthService.login(email, pass);
+          window.UIManager.showToast(`Bem-vindo(a), ${profile?.nome || user.email}!`, 'success');
+          window.UIManager.hideAuthScreen();
+          window.UIManager.updateHeaderUserProfile(profile);
+          window.UIManager.applyRoleAccess(profile?.role);
+          await this.loadData(true);
+        } catch (err) {
+          if (alertBox && alertText) {
+            alertText.textContent = err.message || 'Erro ao realizar login.';
+            alertBox.classList.remove('hidden');
+          } else {
+            window.UIManager.showToast(err.message || 'Erro ao realizar login.', 'error');
+          }
+        } finally {
+          if (btn) btn.disabled = false;
+          if (btnText) btnText.textContent = 'Entrar no Sistema';
+        }
+      });
+
+      // 3. Navegação: Esqueci Minha Senha
+      document.getElementById('btn-goto-forgot-password')?.addEventListener('click', () => {
+        const forgotAlert = document.getElementById('forgot-alert') || document.getElementById('forgot-feedback-message');
+        if (forgotAlert) forgotAlert.classList.add('hidden');
+        window.UIManager.showForgotPasswordScreen();
+      });
+
+      // 4. Navegação: Voltar para Login a partir de Esqueci Minha Senha
+      document.getElementById('btn-back-to-login')?.addEventListener('click', () => {
+        window.UIManager.showLoginScreen();
+      });
+
+      // 5. Navegação: Voltar para Login a partir de Redefinir Senha
+      document.getElementById('btn-back-to-login-from-reset')?.addEventListener('click', () => {
+        window.UIManager.showLoginScreen();
+      });
+
+      // 6. Submissão do Formulário de Esqueci Minha Senha
+      document.getElementById('form-forgot-password')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = document.getElementById('forgot-email')?.value.trim();
+        const btn = document.getElementById('btn-submit-forgot');
+        const btnText = document.getElementById('btn-submit-forgot-text');
+        const alertBox = document.getElementById('forgot-alert') || document.getElementById('forgot-feedback-message');
+        const alertText = document.getElementById('forgot-alert-text') || alertBox;
+
+        if (btn) btn.disabled = true;
+        if (btnText) btnText.textContent = 'Enviando...';
+
+        try {
+          await window.AuthService.sendPasswordReset(email);
+          if (alertBox && alertText) {
+            alertText.textContent = 'Link de redefinição enviado com sucesso! Verifique a sua caixa de entrada.';
+            alertBox.className = 'p-3 rounded-xl text-xs font-semibold flex items-center gap-2 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800';
+            alertBox.classList.remove('hidden');
+          } else {
+            window.UIManager.showToast('Instruções enviadas para seu e-mail!', 'success');
+          }
+        } catch (err) {
+          if (alertBox && alertText) {
+            alertText.textContent = err.message || 'Falha ao solicitar redefinição de senha.';
+            alertBox.className = 'p-3 rounded-xl text-xs font-semibold flex items-center gap-2 bg-rose-50 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800';
+            alertBox.classList.remove('hidden');
+          } else {
+            window.UIManager.showToast(err.message || 'Erro ao enviar e-mail.', 'error');
+          }
+        } finally {
+          if (btn) btn.disabled = false;
+          if (btnText) btnText.textContent = 'Enviar Link de Recuperação';
+        }
+      });
+
+      // 7. Submissão do Formulário de Nova Senha (Convidado ou Redefinição)
+      document.getElementById('form-reset-password')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const pass = (document.getElementById('reset-new-password') || document.getElementById('reset-password'))?.value.trim();
+        const confirmPass = (document.getElementById('reset-confirm-password') || document.getElementById('reset-password-confirm'))?.value.trim();
+        const btn = document.getElementById('btn-submit-reset-pass') || document.getElementById('btn-submit-reset');
+        const btnText = document.getElementById('btn-submit-reset-text');
+        const alertBox = document.getElementById('reset-alert') || document.getElementById('reset-error-message');
+        const alertText = document.getElementById('reset-alert-text') || alertBox;
+
+        if (pass !== confirmPass) {
+          if (alertBox && alertText) {
+            alertText.textContent = 'As senhas informadas não coincidem. Digite a mesma senha em ambos os campos.';
+            alertBox.className = 'p-3 rounded-xl text-xs font-semibold flex items-center gap-2 bg-rose-50 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800';
+            alertBox.classList.remove('hidden');
+          } else {
+            window.UIManager.showToast('As senhas não coincidem.', 'warning');
+          }
+          return;
+        }
+
+        if (alertBox) alertBox.classList.add('hidden');
+        if (btn) btn.disabled = true;
+        if (btnText) btnText.textContent = 'Gravando senha...';
+
+        try {
+          await window.AuthService.updatePassword(pass);
+          window.UIManager.showToast('Senha criada com sucesso! Acessando o sistema...', 'success', 4000);
+          window.UIManager.hideAuthScreen();
+          const profile = window.AuthService.getCurrentProfile();
+          if (profile) {
+            window.UIManager.updateHeaderUserProfile(profile);
+            window.UIManager.applyRoleAccess(profile.role);
+          }
+          await this.loadData(true);
+        } catch (err) {
+          if (alertBox && alertText) {
+            alertText.textContent = err.message || 'Erro ao definir nova senha.';
+            alertBox.className = 'p-3 rounded-xl text-xs font-semibold flex items-center gap-2 bg-rose-50 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800';
+            alertBox.classList.remove('hidden');
+          } else {
+            window.UIManager.showToast(err.message || 'Erro ao definir senha.', 'error');
+          }
+        } finally {
+          if (btn) btn.disabled = false;
+          if (btnText) btnText.textContent = 'Salvar Senha e Entrar';
+        }
+      });
+
+      // 8. Botão Superior de Logout
+      document.getElementById('btn-header-logout')?.addEventListener('click', async () => {
+        if (confirm('Deseja realmente sair do sistema de gestão financeira?')) {
+          await window.AuthService.logout();
+          window.UIManager.showToast('Sessão encerrada com segurança.', 'info');
+          window.UIManager.showLoginScreen();
+        }
+      });
     }
 
     /**

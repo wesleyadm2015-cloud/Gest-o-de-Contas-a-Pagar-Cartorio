@@ -126,7 +126,7 @@ table tbody tr:hover {
 }
 
 /* Inputs, Selects, Áreas de Texto e Dropdowns */
-input[type="text"]:not(.date-seg-day):not(.date-seg-month):not(.date-seg-year),
+input[type="text"]:not(.date-seg-day):not(.date-seg-month):not(.date-seg-year):not(#filter-typed-payment-date),
 input[type="email"],
 input[type="date"],
 input[type="number"],
@@ -139,7 +139,7 @@ textarea,
   color: #064e3b !important;
 }
 
-input:not(.date-seg-day):not(.date-seg-month):not(.date-seg-year):focus,
+input:not(.date-seg-day):not(.date-seg-month):not(.date-seg-year):not(#filter-typed-payment-date):focus,
 select:not(.btn-location-select):not(.btn-fv-select):focus,
 textarea:focus,
 .input-inline-payment-date:focus,
@@ -149,12 +149,56 @@ textarea:focus,
   box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.25) !important;
 }
 
+/* Padronização visual dos Filtros da Barra de Ferramentas (Toolbar) */
+#filter-status-select,
+#filter-location-select,
+#sort-by,
+#filter-date-container,
+#btn-export-dropdown-toggle {
+  height: 32px !important;
+  min-height: 32px !important;
+  max-height: 32px !important;
+  box-sizing: border-box !important;
+  font-size: 12px !important;
+}
+
+#filter-date-container {
+  background-color: #eaf7ef !important;
+  border: 1px solid #aee4c5 !important;
+  color: #064e3b !important;
+  border-radius: 0.5rem !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
+
+#filter-date-container:focus-within {
+  outline: none !important;
+  border-color: #059669 !important;
+  box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.25) !important;
+}
+
+#filter-typed-payment-date {
+  background-color: transparent !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  color: #064e3b !important;
+  padding: 0 !important;
+  height: 100% !important;
+  line-height: normal !important;
+}
+
+#filter-typed-payment-date::placeholder {
+  color: #276749 !important;
+  opacity: 0.65 !important;
+  font-weight: 500 !important;
+}
+
 /* Botões Secundários de Filtro e Exportação */
 button.border-slate-200,
 button.border-slate-700,
 #btn-copy-summary,
-#btn-export-pdf,
-#btn-export-csv,
+#btn-export-dropdown-toggle,
 #btn-export-csv-report,
 #btn-clear-all-filters {
   background-color: #e2f4e8 !important;
@@ -164,10 +208,34 @@ button.border-slate-700,
 
 button.border-slate-200:hover,
 #btn-copy-summary:hover,
-#btn-export-pdf:hover,
-#btn-export-csv:hover {
+#btn-export-dropdown-toggle:hover {
   background-color: #d1eedc !important;
   color: #064e3b !important;
+}
+
+/* Itens de menu dentro do Dropdown de Exportação */
+#export-dropdown-menu button {
+  background-color: transparent !important;
+  border: none !important;
+  color: #334155 !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  border-radius: 0.5rem !important;
+}
+
+.dark #export-dropdown-menu button {
+  color: #e2e8f0 !important;
+}
+
+#export-dropdown-menu button:hover {
+  background-color: #eaf7ef !important;
+  color: #064e3b !important;
+}
+
+.dark #export-dropdown-menu button:hover {
+  background-color: #1e293b !important;
+  color: #34d399 !important;
 }
 
 /* Botões Principais em Destaque */
@@ -708,17 +776,19 @@ table tbody tr td {
   color: #fcd34d !important;
 }
 
-/* Dropdowns de Filtro (Status e Local LD/REC/SE) */
+/* Dropdowns de Filtro (Status, Local LD/REC/SE e Categoria) */
 
 #filter-status-select,
-#filter-location-select {
+#filter-location-select,
+#filter-category-select {
   background-color: #f5fcf8;
   border-color: #a7f3d0;
   color: #064e3b;
 }
 
 .dark #filter-status-select,
-.dark #filter-location-select {
+.dark #filter-location-select,
+.dark #filter-category-select {
   background-color: #0f2d21;
   border-color: #065f46;
   color: #ecfdf5;
@@ -750,6 +820,7 @@ table tbody tr td {
   }
 
   body.modal-open-statement #statement-modal > div {
+    display: block !important;
     box-shadow: none !important;
     border: none !important;
     max-height: none !important;
@@ -757,11 +828,14 @@ table tbody tr td {
     width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
+    overflow: visible !important;
   }
 
   body.modal-open-statement #statement-modal-body,
   body.modal-open-statement #statement-modal-body .overflow-y-auto,
+  body.modal-open-statement #statement-modal-body .overflow-x-auto,
   body.modal-open-statement #statement-modal-body [class*="max-h-"] {
+    display: block !important;
     max-height: none !important;
     overflow: visible !important;
     padding: 0 !important;
@@ -805,4 +879,52 @@ table tbody tr td {
     padding: 6px !important;
     color: #000000 !important;
   }
+}
+
+/* ========================================================================= */
+/* AUTENTICAÇÃO E BLOQUEIO TOTAL SEM LOGIN (SUPABASE AUTH)                   */
+/* ========================================================================= */
+
+/* Garante ocultação total e imediata de todo o conteúdo financeiro sem login */
+#app-wrapper.hidden {
+  display: none !important;
+}
+
+#auth-screen {
+  z-index: 99999 !important;
+}
+
+#auth-screen.hidden {
+  display: none !important;
+}
+
+/* Badges de Nível de Acesso (Master vs Operador) */
+.badge-role-master {
+  background-color: #d1fae5 !important;
+  color: #065f46 !important;
+  border: 1px solid #6ee7b7 !important;
+  font-weight: 800 !important;
+}
+
+.badge-role-operador {
+  background-color: #e0f2fe !important;
+  color: #0369a1 !important;
+  border: 1px solid #7dd3fc !important;
+  font-weight: 700 !important;
+}
+
+/* Animações Suaves */
+@keyframes authFadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-auth-in {
+  animation: authFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }

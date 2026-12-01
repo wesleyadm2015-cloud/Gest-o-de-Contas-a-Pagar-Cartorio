@@ -252,6 +252,12 @@
         this.annualChart.data.labels = labels;
         this.annualChart.data.datasets[0].data = totalExpenses;
         this.annualChart.data.datasets[1].data = totalPaid;
+        this.annualChart.data.datasets[0].barPercentage = 0.65;
+        this.annualChart.data.datasets[0].categoryPercentage = 0.55;
+        this.annualChart.data.datasets[0].maxBarThickness = 28;
+        this.annualChart.data.datasets[1].barPercentage = 0.65;
+        this.annualChart.data.datasets[1].categoryPercentage = 0.55;
+        this.annualChart.data.datasets[1].maxBarThickness = 28;
         this.annualChart._fullLabels = fullLabels;
         this.annualChart.options.scales.x.ticks.color = theme.textColor;
         this.annualChart.options.scales.y.ticks.color = theme.textColor;
@@ -274,8 +280,9 @@
               hoverBackgroundColor: '#1d4ed8',
               borderRadius: 6,
               borderSkipped: false,
-              barPercentage: 0.85,
-              categoryPercentage: 0.72
+              barPercentage: 0.65,
+              categoryPercentage: 0.55,
+              maxBarThickness: 28
             },
             {
               label: 'Valores Pagos (Quitado)',
@@ -284,8 +291,9 @@
               hoverBackgroundColor: '#059669',
               borderRadius: 6,
               borderSkipped: false,
-              barPercentage: 0.85,
-              categoryPercentage: 0.72
+              barPercentage: 0.65,
+              categoryPercentage: 0.55,
+              maxBarThickness: 28
             }
           ]
         },

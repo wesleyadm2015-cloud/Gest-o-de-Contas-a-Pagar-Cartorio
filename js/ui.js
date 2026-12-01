@@ -837,18 +837,12 @@
 
       // 2. Atualiza Cards de Indicadores Anuais
       const elExpenses = document.getElementById('annual-kpi-total-expenses');
-      const elCount = document.getElementById('annual-kpi-total-count');
       const elPaid = document.getElementById('annual-kpi-total-paid');
-      const elPaidPct = document.getElementById('annual-kpi-paid-percentage');
       const elPending = document.getElementById('annual-kpi-total-pending');
-      const elPendingCount = document.getElementById('annual-kpi-pending-count');
 
       if (elExpenses) elExpenses.textContent = format(totalExpenses);
-      if (elCount) elCount.textContent = `${totalBillsCount} conta${totalBillsCount === 1 ? '' : 's'} no ano`;
       if (elPaid) elPaid.textContent = format(totalPaid);
-      if (elPaidPct) elPaidPct.textContent = `${paidPct}% quitado no ano`;
       if (elPending) elPending.textContent = format(totalPending);
-      if (elPendingCount) elPendingCount.textContent = `${totalPendingCount} a pagar`;
 
       // 3. Atualiza Tabela Resumo Consolidada dos 12 Meses
       const tbody = document.getElementById('annual-summary-table-body');
@@ -1096,11 +1090,11 @@
       }
       const subtitle = document.getElementById('daily-alert-subtitle');
       if (subtitle) {
-        subtitle.textContent = `Contas com vencimento em ${alertAdvanceDays} dias úteis de antecedência considerando o calendário cartorário`;
+        subtitle.textContent = `Contas com vencimento em até ${alertAdvanceDays} dias úteis de antecedência considerando o calendário cartorário e feriados`;
       }
       const summaryLabel = document.getElementById('daily-alert-summary-label');
       if (summaryLabel) {
-        summaryLabel.textContent = `Total a Pagar (Em ${alertAdvanceDays} Dias Úteis)`;
+        summaryLabel.textContent = `Total a Pagar (Em até ${alertAdvanceDays} Dias Úteis)`;
       }
 
       if (upcomingBills.length === 0) {
@@ -1109,9 +1103,9 @@
             <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-emerald-100 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
               <i data-lucide="check-circle-2" class="w-7 h-7"></i>
             </div>
-            <h4 class="text-sm font-bold text-slate-800 dark:text-slate-100">Nenhuma conta com vencimento em ${alertAdvanceDays} dias úteis!</h4>
+            <h4 class="text-sm font-bold text-slate-800 dark:text-slate-100">Nenhuma conta com vencimento em até ${alertAdvanceDays} dias úteis!</h4>
             <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
-              Não há compromissos financeiros a vencer em exatamente ${alertAdvanceDays} dias úteis considerando o calendário cartorário.
+              Não há compromissos financeiros a vencer nos próximos ${alertAdvanceDays} dias úteis considerando os feriados cadastrados e o calendário cartorário.
             </p>
           </div>
         `;
@@ -1252,15 +1246,15 @@
       }
 
       // Popula filtro de categorias na barra superior
-      const filterCategorySelect = document.getElementById('filter-category');
+      const filterCategorySelect = document.getElementById('filter-category-select') || document.getElementById('filter-category');
       if (filterCategorySelect) {
         const currentFilterVal = filterCategorySelect.value || 'todos';
-        let options = `<option value="todos">Todas as Categorias</option>`;
-        options += Object.values(window.AppConfig.CATEGORIES)
-          .map((cat) => `<option value="${cat.id}">${cat.label}</option>`)
+        let options = `<option value="todos">🏷️ Categoria: Todas</option>`;
+        options += Object.values(window.AppConfig.CATEGORIES || {})
+          .map((cat) => `<option value="${cat.id}">🏷️ ${cat.label}</option>`)
           .join('');
         filterCategorySelect.innerHTML = options;
-        if (currentFilterVal === 'todos' || window.AppConfig.CATEGORIES[currentFilterVal]) {
+        if (currentFilterVal && (currentFilterVal === 'todos' || window.AppConfig.CATEGORIES[currentFilterVal])) {
           filterCategorySelect.value = currentFilterVal;
         }
       }
@@ -1298,6 +1292,21 @@
           .join('');
         if (currentVal && window.AppConfig.PAYMENT_METHODS[currentVal]) {
           recurringPaymentSelect.value = currentVal;
+        }
+      }
+
+      // Popula select do Gerador de Relatório por Categoria (Relatório Independente)
+      const reportCatSelect = document.getElementById('report-cat-select');
+      if (reportCatSelect) {
+        const currentVal = reportCatSelect.value;
+        const hasValidCurrent = Boolean(currentVal && currentVal !== 'todas' && window.AppConfig.CATEGORIES && window.AppConfig.CATEGORIES[currentVal]);
+        let options = `<option value="" disabled ${!hasValidCurrent ? 'selected' : ''}>Selecione uma Categoria...</option>`;
+        options += Object.values(window.AppConfig.CATEGORIES || {})
+          .map((cat) => `<option value="${cat.id}" ${hasValidCurrent && currentVal === cat.id ? 'selected' : ''}>🏷️ ${cat.label}</option>`)
+          .join('');
+        reportCatSelect.innerHTML = options;
+        if (hasValidCurrent) {
+          reportCatSelect.value = currentVal;
         }
       }
     }
@@ -1728,22 +1737,25 @@
       const bodyEl = document.getElementById('statement-modal-body');
       if (!modal || !bodyEl) return;
 
+      const isCategoryReport = Boolean(options.isCategoryReport);
       const isMonth = Boolean(options.isMonthReport);
       const monthLabel = options.monthLabel || '';
-      const baseTitle = 'RELATÓRIO DE DESPESAS PARA PAGAR';
-      const title = monthLabel
-        ? `${baseTitle} - ${monthLabel}`
-        : baseTitle;
+      
+      let title = '';
+      if (isCategoryReport) {
+        const catName = options.categoryLabel || 'Categoria';
+        title = `RELATÓRIO INDEPENDENTE DE DESPESAS: ${catName.toUpperCase()}`;
+      } else {
+        const baseTitle = 'RELATÓRIO DE DESPESAS PARA PAGAR';
+        title = monthLabel
+          ? `${baseTitle} - ${monthLabel}`
+          : baseTitle;
+      }
 
       const titleEl = document.getElementById('statement-modal-title');
       const subtitleEl = document.getElementById('statement-modal-subtitle');
       if (titleEl) {
         titleEl.textContent = title;
-      }
-      if (subtitleEl) {
-        subtitleEl.textContent = isMonth
-          ? `Extrato analítico detalhado item a item de todas as despesas`
-          : 'Demonstrativo analítico para análise e prestação de contas';
       }
 
       const enriched = window.BillService.enrichBills(bills, {
@@ -1787,36 +1799,56 @@
       const emissionDate = now.toLocaleDateString('pt-BR');
       const emissionTime = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
+      if (subtitleEl) {
+        if (isCategoryReport) {
+          subtitleEl.textContent = `Categoria Exclusiva: ${options.categoryLabel || ''} • Período: ${options.periodLabel || 'Selecionado'} • Emissão: ${emissionDate} às ${emissionTime}`;
+        } else {
+          subtitleEl.textContent = `Data da emissão do relatório: ${emissionDate} às ${emissionTime}`;
+        }
+      }
+
       bodyEl.innerHTML = `
         <div class="space-y-4 text-xs">
-          <!-- 1. CABEÇALHO OFICIAL INSTITUCIONAL -->
-          <div class="p-4 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 text-emerald-950 dark:text-emerald-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div class="space-y-0.5">
-              <span class="text-[9px] uppercase font-bold tracking-wider text-emerald-700 dark:text-emerald-400 block">
-                2º Oficial de RI, RTD e RCPJ de São José dos Campos - SP
-              </span>
-              <h4 class="font-extrabold text-sm sm:text-base text-emerald-950 dark:text-emerald-100">
-                ${title}
-              </h4>
-              <p class="text-[11px] text-emerald-800 dark:text-emerald-300">
-                Posição financeira gerada em <strong>${emissionDate}</strong> às <strong>${emissionTime}</strong>
-              </p>
-            </div>
-            <div class="flex items-center gap-2 self-start sm:self-center">
-              <span class="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-emerald-200 dark:border-emerald-800 text-xs font-extrabold text-emerald-800 dark:text-emerald-300 shadow-2xs">
-                ${enriched.length} ${enriched.length === 1 ? 'Despesa Registrada' : 'Despesas Registradas'}
-              </span>
-            </div>
-          </div>
+          ${
+            isCategoryReport
+              ? `
+                <!-- BANNER DE RELATÓRIO INDEPENDENTE EXCLUSIVO POR CATEGORIA -->
+                <div class="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-2xs">
+                  <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                      <i data-lucide="tag" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                      <div class="font-extrabold text-slate-900 dark:text-white text-xs sm:text-sm flex items-center gap-2">
+                        <span>RELATÓRIO EXCLUSIVO POR CATEGORIA: ${options.categoryLabel?.toUpperCase() || ''}</span>
+                        <span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-emerald-200 text-emerald-900 dark:bg-emerald-900 dark:text-emerald-200">
+                          Relatório Independente
+                        </span>
+                      </div>
+                      <div class="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 font-medium">
+                        Período filtrado: <strong class="text-emerald-800 dark:text-emerald-300">${options.periodLabel || ''}</strong> • Apenas lançamentos desta categoria específica
+                      </div>
+                    </div>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <span class="text-[10px] text-slate-400 uppercase font-bold block">Total da Categoria</span>
+                    <span class="text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
+                      ${window.AppConfig.utils.formatBRL(totalAmount)}
+                    </span>
+                  </div>
+                </div>
+              `
+              : ''
+          }
 
-          <!-- 2. DETALHAMENTO DAS DESPESAS DO MÊS (ITEM A ITEM - TODAS AS CONTAS) -->
+          <!-- 1. DETALHAMENTO DAS DESPESAS DO MÊS (ITEM A ITEM) -->
           <div class="space-y-2">
             <div class="flex items-center justify-between px-1">
               <h5 class="font-extrabold text-slate-800 dark:text-slate-200 text-xs uppercase tracking-wider flex items-center gap-1.5">
-                <i data-lucide="list-checks" class="w-4 h-4 text-emerald-600"></i>
-                <span>Despesas Detalhadas (${enriched.length} lançamentos)</span>
+                <i data-lucide="${isCategoryReport ? 'tag' : 'list-checks'}" class="w-4 h-4 text-emerald-600"></i>
+                <span>${isCategoryReport ? `Despesas Exclusivas da Categoria "${options.categoryLabel || ''}"` : 'Despesas Detalhadas'}</span>
               </h5>
-              <span class="text-[11px] text-slate-500">Todas as despesas do mês (pagas, pendentes e atrasadas)</span>
+              <span class="text-[11px] text-slate-500">${isCategoryReport ? `Total de ${enriched.length} ${enriched.length === 1 ? 'despesa encontrada' : 'despesas encontradas'} no período de ${options.periodLabel || 'referência'}` : 'Todas as despesas do mês (pagas, pendentes e atrasadas)'}</span>
             </div>
 
             <div class="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs bg-white dark:bg-slate-900">
@@ -1838,7 +1870,15 @@
                   <tbody class="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
                     ${
                       enriched.length === 0
-                        ? `<tr><td colspan="9" class="p-6 text-center text-slate-400">Nenhuma despesa registrada para o mês de ${monthLabel}.</td></tr>`
+                        ? `<tr>
+                             <td colspan="9" class="p-8 text-center text-slate-400">
+                               <div class="flex flex-col items-center justify-center gap-1.5 py-4">
+                                 <i data-lucide="inbox" class="w-8 h-8 text-slate-300"></i>
+                                 <span class="font-bold text-slate-700 dark:text-slate-300 text-xs">Nenhuma despesa encontrada</span>
+                                 <span class="text-[11px] text-slate-400">Não constam lançamentos para a categoria "${options.categoryLabel || ''}" no período de ${options.periodLabel || ''}.</span>
+                               </div>
+                             </td>
+                           </tr>`
                         : enriched.map((b, idx) => {
                             const isPaid = b.effectiveStatus === 'pago';
                             const isOverdue = b.effectiveStatus === 'atrasado';
@@ -1909,6 +1949,171 @@
               </div>
             </div>
           </div>
+
+          <!-- 3. RESUMO DE CONTAS PAGAS E AGUARDANDO PAGAMENTO (PARTE DE BAIXO) -->
+          <div class="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+            <div class="flex items-center justify-between px-1">
+              <h5 class="font-extrabold text-slate-800 dark:text-slate-200 text-xs uppercase tracking-wider flex items-center gap-1.5">
+                <i data-lucide="calculator" class="w-4 h-4 text-emerald-600"></i>
+                <span>${isCategoryReport ? `Resumo Financeiro da Categoria "${options.categoryLabel || ''}"` : 'Resumo Financeiro das Despesas'}</span>
+              </h5>
+              <span class="text-[11px] text-slate-500">${isCategoryReport ? `Consolidação financeira exclusiva da categoria "${options.categoryLabel || ''}" no período` : 'Consolidação de quitações e saldos a pagar'}</span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+              <!-- Contas Pagas -->
+              <div class="p-3.5 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 shadow-2xs">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                    Contas Pagas
+                  </span>
+                  <span class="w-6 h-6 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
+                    <i data-lucide="check-circle" class="w-3.5 h-3.5"></i>
+                  </span>
+                </div>
+                <div class="mt-2">
+                  <div class="text-lg sm:text-xl font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
+                    ${window.AppConfig.utils.formatBRL(totalPaid)}
+                  </div>
+                  <div class="text-[11px] text-emerald-800 dark:text-emerald-400 mt-0.5 font-medium">
+                    ${paidBills.length} ${paidBills.length === 1 ? 'conta paga' : 'contas pagas'} ${totalAmount > 0 ? `(${paidPercentage}%)` : ''}
+                  </div>
+                </div>
+              </div>
+
+              <!-- Contas Aguardando Pagamento -->
+              <div class="p-3.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 shadow-2xs">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                    Contas Aguardando Pagamento
+                  </span>
+                  <span class="w-6 h-6 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 flex items-center justify-center">
+                    <i data-lucide="clock" class="w-3.5 h-3.5"></i>
+                  </span>
+                </div>
+                <div class="mt-2">
+                  <div class="text-lg sm:text-xl font-black text-amber-700 dark:text-amber-300 tabular-nums">
+                    ${window.AppConfig.utils.formatBRL(totalPending)}
+                  </div>
+                  <div class="text-[11px] text-amber-800 dark:text-amber-400 mt-0.5 font-medium flex items-center gap-1.5 flex-wrap">
+                    <span>${pendingBills.length} ${pendingBills.length === 1 ? 'conta a pagar' : 'contas a pagar'}</span>
+                    ${
+                      totalOverdue > 0
+                        ? `<span class="inline-flex items-center gap-1 px-1.5 py-0.2 rounded font-bold text-[10px] bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300">
+                             <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                             ${overdueBills.length} atrasada${overdueBills.length > 1 ? 's' : ''}
+                           </span>`
+                        : ''
+                    }
+                  </div>
+                </div>
+              </div>
+
+              <!-- Total Geral das Despesas -->
+              <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 shadow-2xs sm:col-span-2 md:col-span-1">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                    Total Geral
+                  </span>
+                  <span class="w-6 h-6 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 flex items-center justify-center">
+                    <i data-lucide="wallet" class="w-3.5 h-3.5"></i>
+                  </span>
+                </div>
+                <div class="mt-2">
+                  <div class="text-lg sm:text-xl font-black text-slate-900 dark:text-white tabular-nums">
+                    ${window.AppConfig.utils.formatBRL(totalAmount)}
+                  </div>
+                  <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
+                    ${enriched.length} ${enriched.length === 1 ? 'despesa no período' : 'despesas no período'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. RESUMO DE TOTAIS POR UNIDADE (LD, REC, SE) -->
+          <div class="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+            <div class="flex items-center justify-between px-1">
+              <h5 class="font-extrabold text-slate-800 dark:text-slate-200 text-xs uppercase tracking-wider flex items-center gap-1.5">
+                <i data-lucide="building-2" class="w-4 h-4 text-emerald-600"></i>
+                <span>${isCategoryReport ? `Totais da Categoria "${options.categoryLabel || ''}" por Unidade (LD, REC, SE)` : 'Totais de Despesas por Unidade (LD, REC, SE)'}</span>
+              </h5>
+              <span class="text-[11px] text-slate-500">${isCategoryReport ? `Consolidação por unidade centro de custo exclusiva da categoria "${options.categoryLabel || ''}"` : 'Consolidação por centro de custo'}</span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              ${locationStats.map((st) => {
+                const isLD = st.loc === 'LD';
+                const isREC = st.loc === 'REC';
+
+                const badgeClass = isLD
+                  ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border-blue-200'
+                  : isREC
+                  ? 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300 border-purple-200'
+                  : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-200';
+
+                const cardClass = isLD
+                  ? 'bg-blue-50/50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-900/60'
+                  : isREC
+                  ? 'bg-purple-50/50 dark:bg-purple-950/20 border-purple-200 dark:border-purple-900/60'
+                  : 'bg-amber-50/50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-900/60';
+
+                const unitName = isLD ? 'Unidade LD' : isREC ? 'Unidade REC' : 'Unidade SE';
+
+                return `
+                  <div class="p-3.5 rounded-xl border ${cardClass} shadow-2xs">
+                    <div class="flex items-center justify-between">
+                      <div class="flex items-center gap-2">
+                        <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase border ${badgeClass}">
+                          ${st.loc}
+                        </span>
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">
+                          ${unitName}
+                        </span>
+                      </div>
+                      <span class="text-[10px] font-semibold text-slate-500">
+                        ${st.count} ${st.count === 1 ? 'conta' : 'contas'}
+                      </span>
+                    </div>
+
+                    <div class="mt-2">
+                      <div class="text-lg sm:text-xl font-black text-slate-900 dark:text-white tabular-nums">
+                        ${window.AppConfig.utils.formatBRL(st.total)}
+                      </div>
+                      <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between pt-1.5 border-t border-slate-200/60 dark:border-slate-800">
+                        <span>Pago: <strong class="text-emerald-700 dark:text-emerald-300">${window.AppConfig.utils.formatBRL(st.paid)}</strong></span>
+                        <span>A Pagar: <strong class="${st.pending > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500'}">${window.AppConfig.utils.formatBRL(st.pending)}</strong></span>
+                      </div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- 5. LEGENDA NO RODAPÉ DAS UNIDADES / CENTROS DE CUSTO -->
+          <div class="pt-3 pb-1 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400">
+            <div class="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider text-[10px]">
+              <i data-lucide="info" class="w-3.5 h-3.5 text-emerald-600 shrink-0"></i>
+              <span>Legenda:</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-x-5 gap-y-1 font-bold text-slate-700 dark:text-slate-300">
+              <span class="inline-flex items-center gap-1.5">
+                <span class="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-blue-100 text-blue-800 border border-blue-200">LD</span>
+                <span>LD - LIVRO DIÁRIO</span>
+              </span>
+              <span class="text-slate-300 dark:text-slate-700 hidden sm:inline">•</span>
+              <span class="inline-flex items-center gap-1.5">
+                <span class="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-purple-100 text-purple-800 border border-purple-200">REC</span>
+                <span>REC - RECOLHIMENTO SEMANAL</span>
+              </span>
+              <span class="text-slate-300 dark:text-slate-700 hidden sm:inline">•</span>
+              <span class="inline-flex items-center gap-1.5">
+                <span class="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-amber-100 text-amber-800 border border-amber-200">SE</span>
+                <span>SE - SAÍDA EXTRA</span>
+              </span>
+            </div>
+          </div>
         </div>
       `;
 
@@ -1933,23 +2138,19 @@
     // =========================================================================
 
     /**
-     * Abre o modal de Cadastro e Gestão de Usuários
+     * Abre a tela de Cadastro e Gestão de Usuários (Página SPA Dedicada)
      */
     openUsersModal() {
-      const modal = document.getElementById('users-modal');
-      if (modal) {
-        modal.classList.remove('hidden');
-        document.body.classList.add('overflow-hidden');
-        this.resetUserForm();
-        if (window.lucide) window.lucide.createIcons();
+      if (window.App && typeof window.App.switchTab === 'function') {
+        window.App.switchTab('usuarios');
       }
+      this.resetUserForm();
+      if (window.lucide) window.lucide.createIcons();
     }
 
     closeUsersModal() {
-      const modal = document.getElementById('users-modal');
-      if (modal) {
-        modal.classList.add('hidden');
-        document.body.classList.remove('overflow-hidden');
+      if (window.App && typeof window.App.switchTab === 'function') {
+        window.App.switchTab('contas');
       }
     }
 
@@ -2006,35 +2207,43 @@
       const locationSelect = document.getElementById('modal-edit-user-location');
       const statusSelect = document.getElementById('modal-edit-user-status');
 
+      const userName = user.nome || user.name || '';
+      const userRole = (user.role === 'master' || user.role === 'admin') ? 'master' : 'operador';
+      const userStatus = (user.ativo === false || user.status === 'inativo') ? 'inativo' : 'ativo';
+
       if (idInput) idInput.value = user.id || '';
-      if (nameInput) nameInput.value = user.name || '';
+      if (nameInput) nameInput.value = userName;
       if (emailInput) emailInput.value = user.email || '';
-      if (roleSelect) roleSelect.value = user.role || 'financeiro';
+      if (roleSelect) roleSelect.value = userRole;
       if (locationSelect) locationSelect.value = user.location || 'LD';
-      if (statusSelect) statusSelect.value = user.status || 'ativo';
+      if (statusSelect) statusSelect.value = userStatus;
 
       // Atualiza Avatar com Iniciais
-      const initials = user.name
-        ? user.name.split(' ').filter(Boolean).map((n) => n[0]).slice(0, 2).join('').toUpperCase()
+      const initials = userName
+        ? userName.split(' ').filter(Boolean).map((n) => n[0]).slice(0, 2).join('').toUpperCase()
         : 'U';
       const avatarEl = document.getElementById('modal-edit-user-avatar');
       if (avatarEl) avatarEl.textContent = initials || 'U';
 
       // Atualiza Badge do Perfil
-      const roleMeta = (window.AppConfig.USER_ROLES && window.AppConfig.USER_ROLES[user.role]) || { label: user.role };
       const roleBadge = document.getElementById('modal-edit-user-badge-role');
       if (roleBadge) {
-        roleBadge.textContent = roleMeta.label;
+        roleBadge.textContent = userRole === 'master' ? 'Master' : 'Operador';
+        roleBadge.className = `text-[10px] font-bold px-2 py-0.5 rounded-full ${
+          userRole === 'master'
+            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+            : 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300'
+        }`;
       }
 
       // Atualiza Título e Subtítulo
       const titleEl = document.getElementById('edit-user-modal-title');
       if (titleEl) {
-        titleEl.textContent = `Editar: ${user.name}`;
+        titleEl.textContent = `Editar: ${userName}`;
       }
       const subtitleEl = document.getElementById('edit-user-modal-subtitle');
       if (subtitleEl) {
-        subtitleEl.textContent = `Atualize os dados, função institucional e permissões de ${user.name}`;
+        subtitleEl.textContent = `Atualize os dados e nível de acesso de ${userName}`;
       }
 
       // Atualiza ID e data de cadastro
@@ -2073,12 +2282,143 @@
       }
     }
 
+    /**
+     * Exibe a Tela de Login e oculta o conteúdo principal do sistema (Bloqueio Total)
+     */
+    showLoginScreen() {
+      const authScreen = document.getElementById('auth-screen');
+      const appWrapper = document.getElementById('app-wrapper');
+      const viewLogin = document.getElementById('view-login');
+      const viewForgot = document.getElementById('view-forgot-password');
+      const viewReset = document.getElementById('view-reset-password');
+
+      if (appWrapper) appWrapper.classList.add('hidden');
+      if (authScreen) authScreen.classList.remove('hidden');
+      if (viewLogin) viewLogin.classList.remove('hidden');
+      if (viewForgot) viewForgot.classList.add('hidden');
+      if (viewReset) viewReset.classList.add('hidden');
+
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    /**
+     * Exibe a tela de Esqueci Minha Senha
+     */
+    showForgotPasswordScreen() {
+      const authScreen = document.getElementById('auth-screen');
+      const appWrapper = document.getElementById('app-wrapper');
+      const viewLogin = document.getElementById('view-login');
+      const viewForgot = document.getElementById('view-forgot-password');
+      const viewReset = document.getElementById('view-reset-password');
+
+      if (appWrapper) appWrapper.classList.add('hidden');
+      if (authScreen) authScreen.classList.remove('hidden');
+      if (viewLogin) viewLogin.classList.add('hidden');
+      if (viewForgot) viewForgot.classList.remove('hidden');
+      if (viewReset) viewReset.classList.add('hidden');
+
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    /**
+     * Exibe a tela de Definir / Criar Nova Senha (Acionada pelo link do e-mail)
+     */
+    showResetPasswordScreen() {
+      const authScreen = document.getElementById('auth-screen');
+      const appWrapper = document.getElementById('app-wrapper');
+      const viewLogin = document.getElementById('view-login');
+      const viewForgot = document.getElementById('view-forgot-password');
+      const viewReset = document.getElementById('view-reset-password');
+
+      if (appWrapper) appWrapper.classList.add('hidden');
+      if (authScreen) authScreen.classList.remove('hidden');
+      if (viewLogin) viewLogin.classList.add('hidden');
+      if (viewForgot) viewForgot.classList.add('hidden');
+      if (viewReset) viewReset.classList.remove('hidden');
+
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    /**
+     * Oculta a tela de autenticação e desbloqueia o sistema principal
+     */
+    hideAuthScreen() {
+      const authScreen = document.getElementById('auth-screen');
+      const appWrapper = document.getElementById('app-wrapper');
+
+      if (authScreen) authScreen.classList.add('hidden');
+      if (appWrapper) appWrapper.classList.remove('hidden');
+
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    /**
+     * Atualiza o cabeçalho superior com as informações do usuário autenticado
+     * @param {Object} profile { nome, email, role }
+     */
+    updateHeaderUserProfile(profile) {
+      if (!profile) return;
+
+      const nameEl = document.getElementById('header-user-name');
+      const emailEl = document.getElementById('header-user-email');
+      const roleBadge = document.getElementById('header-user-role-badge');
+      const avatarEl = document.getElementById('header-user-avatar');
+
+      const isMaster = profile.role === 'master' || profile.role === 'admin';
+      const displayName = profile.nome || profile.name || (profile.email ? profile.email.split('@')[0] : 'Usuário');
+
+      if (nameEl) nameEl.textContent = displayName;
+      if (emailEl) emailEl.textContent = profile.email || '';
+
+      if (roleBadge) {
+        roleBadge.textContent = isMaster ? 'Master' : 'Operador';
+        if (isMaster) {
+          roleBadge.className = 'px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800';
+        } else {
+          roleBadge.className = 'px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300 border border-sky-300 dark:border-sky-800';
+        }
+      }
+
+      if (avatarEl) {
+        const initials = displayName.split(' ').filter(Boolean).map(n => n[0]).slice(0, 2).join('').toUpperCase() || 'U';
+        avatarEl.textContent = initials;
+        if (isMaster) {
+          avatarEl.className = 'w-8 h-8 rounded-lg bg-emerald-600 text-white font-black text-xs flex items-center justify-center shrink-0 shadow-2xs uppercase';
+        } else {
+          avatarEl.className = 'w-8 h-8 rounded-lg bg-sky-600 text-white font-black text-xs flex items-center justify-center shrink-0 shadow-2xs uppercase';
+        }
+      }
+    }
+
+    /**
+     * Aplica as restrições de permissão na interface com base no papel (Master vs Operador)
+     * @param {string} role 'master' | 'operador'
+     */
+    applyRoleAccess(role) {
+      const isMaster = role === 'master' || role === 'admin';
+
+      // 1. Botão do menu lateral de Gerenciar Usuários (Apenas Master pode ver)
+      const sidebarUsersBtn = document.getElementById('sidebar-btn-users');
+      if (sidebarUsersBtn) {
+        if (isMaster) {
+          sidebarUsersBtn.classList.remove('hidden');
+        } else {
+          sidebarUsersBtn.classList.add('hidden');
+        }
+      }
+
+      // 2. Se for operador e estiver tentando ficar na aba de usuários, redireciona para contas
+      if (!isMaster && window.App && window.App.activeTab === 'usuarios') {
+        window.App.switchTab('contas');
+      }
+    }
+
     renderUsersList(users = []) {
       const tbody = document.getElementById('users-table-body');
       const badge = document.getElementById('users-total-count-badge');
       const sidebarBadge = document.getElementById('sidebar-count-users');
 
-      const activeCount = users.filter((u) => u.status === 'ativo').length;
+      const activeCount = users.filter((u) => u.ativo === true || u.status === 'ativo').length;
       if (badge) badge.textContent = `${activeCount} ativos (${users.length} total)`;
       if (sidebarBadge) sidebarBadge.textContent = users.length;
 
@@ -2087,75 +2427,139 @@
       if (users.length === 0) {
         tbody.innerHTML = `
           <tr>
-            <td colspan="5" class="py-6 text-center text-slate-400">
-              Nenhum usuário cadastrado.
+            <td colspan="5" class="py-8 text-center text-slate-400">
+              <div class="flex flex-col items-center justify-center gap-2">
+                <i data-lucide="users" class="w-8 h-8 text-slate-300"></i>
+                <p class="text-xs">Nenhum usuário cadastrado no sistema.</p>
+              </div>
             </td>
           </tr>
         `;
+        if (window.lucide) window.lucide.createIcons();
         return;
       }
 
+      const currentAuthUser = window.AuthService?.currentUser;
+
       tbody.innerHTML = users.map((user) => {
-        const roleMeta = (window.AppConfig.USER_ROLES && window.AppConfig.USER_ROLES[user.role]) || {
-          label: user.role,
-          badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
-          icon: 'user'
-        };
-        const isAtivo = user.status === 'ativo';
-        const initials = user.name ? user.name.split(' ').filter(Boolean).map(n => n[0]).slice(0, 2).join('').toUpperCase() : 'U';
+        const userName = user.nome || user.name || (user.email ? user.email.split('@')[0] : 'Usuário');
+        const userEmail = user.email || '';
+        const userRole = (user.role === 'master' || user.role === 'admin') ? 'master' : 'operador';
+        const isMaster = userRole === 'master';
+        const isAtivo = user.ativo !== false && user.status !== 'inativo';
+        const initials = userName.split(' ').filter(Boolean).map(n => n[0]).slice(0, 2).join('').toUpperCase() || 'U';
+        const isSelf = currentAuthUser && (currentAuthUser.id === user.id || currentAuthUser.email === user.email);
+
+        const createdAtStr = user.created_at || user.createdAt;
+        let createdFormatted = 'N/A';
+        if (createdAtStr) {
+          try {
+            createdFormatted = window.AppConfig.utils.formatDate(createdAtStr.substring(0, 10));
+          } catch {
+            createdFormatted = 'Recente';
+          }
+        }
 
         return `
           <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors" data-user-id="${user.id}">
             <td class="py-2.5 px-3 whitespace-nowrap">
               <div class="flex items-center gap-2.5">
-                <div class="w-7 h-7 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center justify-center text-[10px] shrink-0 border border-emerald-200">
+                <div class="w-8 h-8 rounded-xl ${isMaster ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-sky-100 text-sky-800 border-sky-300'} font-bold flex items-center justify-center text-xs shrink-0 border">
                   ${initials}
                 </div>
                 <div class="min-w-0">
-                  <div class="font-bold text-slate-900 dark:text-white leading-tight">${user.name}</div>
-                  <div class="text-[10px] text-slate-400">${user.email}</div>
+                  <div class="font-bold text-slate-900 dark:text-white leading-tight flex items-center gap-1.5">
+                    <span>${userName}</span>
+                    ${isSelf ? '<span class="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">Você</span>' : ''}
+                  </div>
+                  <div class="text-[11px] text-slate-400 font-medium">${userEmail}</div>
                 </div>
               </div>
             </td>
             <td class="py-2.5 px-3 whitespace-nowrap">
-              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border ${roleMeta.badgeClass}">
-                <i data-lucide="${roleMeta.icon}" class="w-3 h-3"></i>
-                <span>${roleMeta.label}</span>
-              </span>
-            </td>
-            <td class="py-2.5 px-3 whitespace-nowrap text-center">
-              <span class="font-bold text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                ${user.location || 'LD'}
-              </span>
-            </td>
-            <td class="py-2.5 px-3 whitespace-nowrap text-center">
-              <span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                isAtivo
-                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                  : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                isMaster
+                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950 dark:text-emerald-300'
+                  : 'bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-950 dark:text-sky-300'
               }">
-                ${isAtivo ? 'Ativo' : 'Inativo'}
+                <i data-lucide="${isMaster ? 'shield-check' : 'user'}" class="w-3 h-3"></i>
+                <span>${isMaster ? 'Master (Admin)' : 'Operador'}</span>
               </span>
+            </td>
+            <td class="py-2.5 px-3 whitespace-nowrap text-center">
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                isAtivo
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : 'bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300'
+              }">
+                <span class="w-1.5 h-1.5 rounded-full ${isAtivo ? 'bg-emerald-500' : 'bg-rose-500'}"></span>
+                <span>${isAtivo ? 'Ativo' : 'Inativo'}</span>
+              </span>
+            </td>
+            <td class="py-2.5 px-3 whitespace-nowrap text-center text-xs text-slate-500 font-medium">
+              ${createdFormatted}
             </td>
             <td class="py-2.5 px-3 whitespace-nowrap text-right">
-              <div class="flex items-center justify-end gap-1">
+              <div class="flex items-center justify-end gap-1.5">
+                <!-- Botão Alternar Status (Ativar / Inativar) -->
+                ${
+                  !isSelf
+                    ? `<button
+                        type="button"
+                        class="btn-toggle-user-status p-1.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+                          isAtivo
+                            ? 'border-amber-200 text-amber-700 hover:bg-amber-50 dark:border-amber-900/60 dark:text-amber-300'
+                            : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900/60 dark:text-emerald-300'
+                        }"
+                        data-user-id="${user.id}"
+                        data-user-name="${userName}"
+                        data-current-active="${isAtivo}"
+                        title="${isAtivo ? 'Inativar acesso' : 'Reativar acesso'}"
+                      >
+                        <i data-lucide="${isAtivo ? 'user-x' : 'user-check'}" class="w-3.5 h-3.5"></i>
+                      </button>`
+                    : ''
+                }
+
+                <!-- Botão Reenviar Convite / E-mail de Senha -->
                 <button
                   type="button"
-                  class="btn-edit-user p-1.5 rounded-lg hover:bg-emerald-100 dark:hover:bg-emerald-950/60 text-slate-500 hover:text-emerald-700 transition-all cursor-pointer active:scale-95"
-                  data-user-id="${user.id}"
-                  title="Editar Informações do Usuário"
+                  class="btn-resend-user-invite p-1.5 rounded-lg border border-sky-200 text-sky-700 hover:bg-sky-50 dark:border-sky-900/60 dark:text-sky-300 text-xs font-semibold transition-all cursor-pointer"
+                  data-user-email="${userEmail}"
+                  data-user-name="${userName}"
+                  title="Reenviar e-mail para criar/redefinir senha"
                 >
-                  <i data-lucide="edit-3" class="w-4 h-4 text-emerald-700 dark:text-emerald-400"></i>
+                  <i data-lucide="mail" class="w-3.5 h-3.5"></i>
                 </button>
+
+                <!-- Botão Editar Dados -->
                 <button
                   type="button"
-                  class="btn-delete-user p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600 transition-all cursor-pointer active:scale-95"
+                  class="btn-edit-user p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 transition-all cursor-pointer"
                   data-user-id="${user.id}"
-                  data-user-name="${user.name}"
-                  title="Excluir Usuário"
+                  data-user-name="${userName}"
+                  data-user-email="${userEmail}"
+                  data-user-role="${userRole}"
+                  data-user-active="${isAtivo}"
+                  title="Editar Informações"
                 >
-                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  <i data-lucide="edit-3" class="w-3.5 h-3.5 text-slate-700 dark:text-slate-300"></i>
                 </button>
+
+                <!-- Botão Excluir Usuário -->
+                ${
+                  !isSelf
+                    ? `<button
+                        type="button"
+                        class="btn-delete-user p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-900/60 dark:text-rose-400 transition-all cursor-pointer"
+                        data-user-id="${user.id}"
+                        data-user-name="${userName}"
+                        title="Remover acesso do usuário"
+                      >
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      </button>`
+                    : ''
+                }
               </div>
             </td>
           </tr>
@@ -2166,10 +2570,9 @@
     }
 
     /**
-     * Modal de Cadastro de Feriados
+     * Tela de Cadastro de Feriados (Página SPA Dedicada)
      */
     openHolidaysModal(selectedYear = '2026') {
-      const modal = document.getElementById('holidays-modal');
       const yearSelect = document.getElementById('holiday-filter-year');
       if (yearSelect && selectedYear) {
         yearSelect.value = String(selectedYear);
@@ -2178,18 +2581,15 @@
       if (simInput && !simInput.value) {
         simInput.value = window.AppConfig.utils.toISODateString(new Date());
       }
-      if (modal) {
-        modal.classList.remove('hidden');
-        document.body.classList.add('overflow-hidden');
-        if (window.lucide) window.lucide.createIcons();
+      if (window.App && typeof window.App.switchTab === 'function') {
+        window.App.switchTab('feriados');
       }
+      if (window.lucide) window.lucide.createIcons();
     }
 
     closeHolidaysModal() {
-      const modal = document.getElementById('holidays-modal');
-      if (modal) {
-        modal.classList.add('hidden');
-        document.body.classList.remove('overflow-hidden');
+      if (window.App && typeof window.App.switchTab === 'function') {
+        window.App.switchTab('contas');
       }
     }
 
@@ -2373,47 +2773,39 @@
     }
 
     /**
-     * Modal do Gerenciador de Despesas Fixas (Apenas Despesas Fixas)
+     * Tela do Gerenciador de Despesas Fixas (Página SPA Dedicada)
      */
     openExpenseManagerModal() {
-      const modal = document.getElementById('expense-manager-modal');
-      if (modal) {
-        modal.classList.remove('hidden');
-        document.body.classList.add('overflow-hidden');
-        if (window.lucide) window.lucide.createIcons();
+      if (window.App && typeof window.App.switchTab === 'function') {
+        window.App.switchTab('despesas-fixas');
       }
+      if (window.lucide) window.lucide.createIcons();
     }
 
     closeExpenseManagerModal() {
-      const modal = document.getElementById('expense-manager-modal');
-      if (modal) {
-        modal.classList.add('hidden');
+      if (window.App && typeof window.App.switchTab === 'function') {
+        window.App.switchTab('contas');
       }
       const recurringModal = document.getElementById('recurring-bill-modal');
       if (recurringModal) {
         recurringModal.classList.add('hidden');
       }
       this.resetRecurringForm();
-      document.body.classList.remove('overflow-hidden');
     }
 
     /**
-     * Modal de Gerenciamento de Categorias de Despesas (Lista e Edição)
+     * Tela de Gerenciamento de Categorias de Despesas (Página SPA Dedicada)
      */
     openCategoriesModal() {
-      const modal = document.getElementById('categories-modal');
-      if (modal) {
-        modal.classList.remove('hidden');
-        document.body.classList.add('overflow-hidden');
-        if (window.lucide) window.lucide.createIcons();
+      if (window.App && typeof window.App.switchTab === 'function') {
+        window.App.switchTab('categorias');
       }
+      if (window.lucide) window.lucide.createIcons();
     }
 
     closeCategoriesModal() {
-      const modal = document.getElementById('categories-modal');
-      if (modal) {
-        modal.classList.add('hidden');
-        document.body.classList.remove('overflow-hidden');
+      if (window.App && typeof window.App.switchTab === 'function') {
+        window.App.switchTab('contas');
       }
     }
 
@@ -2817,6 +3209,10 @@
         }
       }
     }
+
+
+
+
   }
 
   window.UIManager = new UIManager();

@@ -166,31 +166,36 @@
       }
     },
 
-    // Perfis / Cargos de Usuários do Cartório
+    // Perfis / Cargos de Usuários do Cartório (Master vs Operador)
     USER_ROLES: {
-      admin: {
-        id: 'admin',
-        label: 'Administrador',
+      master: {
+        id: 'master',
+        label: 'Master (Administrador)',
+        shortLabel: 'Master',
         badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800',
-        icon: 'shield-check'
-      },
-      financeiro: {
-        id: 'financeiro',
-        label: 'Financeiro',
-        badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-300 dark:bg-indigo-950/70 dark:text-indigo-300 dark:border-indigo-800',
-        icon: 'calculator'
+        icon: 'shield-alert'
       },
       operador: {
         id: 'operador',
         label: 'Operador',
+        shortLabel: 'Operador',
         badgeClass: 'bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-950/70 dark:text-sky-300 dark:border-sky-800',
-        icon: 'user-check'
+        icon: 'user'
       },
-      consulta: {
-        id: 'consulta',
-        label: 'Consulta (Visualizador)',
-        badgeClass: 'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
-        icon: 'eye'
+      // Aliases para compatibilidade legada
+      admin: {
+        id: 'master',
+        label: 'Master (Administrador)',
+        shortLabel: 'Master',
+        badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800',
+        icon: 'shield-alert'
+      },
+      financeiro: {
+        id: 'operador',
+        label: 'Operador',
+        shortLabel: 'Operador',
+        badgeClass: 'bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-950/70 dark:text-sky-300 dark:border-sky-800',
+        icon: 'user'
       }
     },
 
@@ -439,7 +444,7 @@
           const raw = localStorage.getItem('contadiaria_holidays_v1');
           if (raw) {
             const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed) && parsed.length > 0) {
+            if (Array.isArray(parsed)) {
               window.AppConfig._holidaysCache = parsed;
               return parsed;
             }
@@ -475,30 +480,28 @@
         } else if (dateVal instanceof Date) {
           isoStr = this.toISODateString(dateVal);
         }
+        isoStr = (isoStr || '').trim();
         const holidays = this.getHolidays();
-        return holidays.find((h) => h.date === isoStr) || null;
+        return holidays.find((h) => (h.date || '').trim() === isoStr) || null;
       },
 
       /**
-       * Verifica se um dia é dia útil (não é sábado, não é domingo e não é feriado considerado ativo)
+       * Verifica se um dia é dia útil (não é sábado, não é domingo e não é feriado cadastrado)
+       * Regra Cartorária: Qualquer feriado registrado no Cadastro de Feriados & Calendário Cartorário
+       * NÃO é considerado dia útil para fins de vencimento e contagem de lembretes.
        * @param {Date|string} dateVal
        * @returns {boolean}
        */
       isBusinessDay(dateVal) {
-        let d = typeof dateVal === 'string' ? new Date(dateVal + 'T00:00:00') : new Date(dateVal);
+        let d = typeof dateVal === 'string' ? new Date(dateVal.trim() + 'T00:00:00') : new Date(dateVal);
         d.setHours(0, 0, 0, 0);
         const day = d.getDay();
         if (day === 0 || day === 6) return false; // Sábado ou Domingo
 
+        // Regra Cartorária Oficial: Se existe feriado cadastrado, esse dia NÃO é considerado dia útil!
         const hol = this.isHoliday(d);
         if (hol) {
-          const params = window.AppConfig.HOLIDAY_PARAMS || {
-            consideredTypes: ['municipal_sjc', 'estadual_sp', 'nacional', 'bancario_cartorio', 'facultativo']
-          };
-          const types = params.consideredTypes || ['municipal_sjc', 'estadual_sp', 'nacional', 'bancario_cartorio', 'facultativo'];
-          if (types.includes(hol.type)) {
-            return false; // É feriado considerado ativo
-          }
+          return false;
         }
         return true;
       },
