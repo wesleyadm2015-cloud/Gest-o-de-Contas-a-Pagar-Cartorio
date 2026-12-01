@@ -105,6 +105,15 @@
       // Desbloqueia a interface com transição suave assim que o layout já está montado
       window.UIManager.hideAuthScreen();
 
+      // Se must_change_password = true em public.profiles, abre imediatamente o modal obrigatório (sem fechar)
+      const mustChangePass = Boolean(
+        profile?.must_change_password === true ||
+        (window.AuthService && window.AuthService.needsPasswordChange(user, profile))
+      );
+      if (mustChangePass) {
+        window.UIManager.openChangePasswordModal({ mandatory: true });
+      }
+
       // Sincroniza dados atualizados diretamente do Supabase
       await this.loadData(true);
 
@@ -467,6 +476,8 @@
      * toda vez que a página for atualizada / recarregada (conforme regra de negócio)
      */
     checkDailyAlertPopup() {
+      // Não sobrepõe o modal obrigatório de troca de senha provisória
+      if (window.UIManager && window.UIManager.isMandatoryPasswordModalOpen) return;
       // Se o usuário estiver na tela de relatórios, não sobrepõe com o popup de contas diárias
       if (this.activeTab !== 'contas') return;
 
@@ -2231,6 +2242,14 @@
       // Fechar modais secundários sobrepostos com a tecla Escape
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
+          // Modal de alteração de senha: se obrigatório (must_change_password), bloqueia ESC
+          const changePassModal = document.getElementById('change-password-modal');
+          if (changePassModal && !changePassModal.classList.contains('hidden')) {
+            if (!window.UIManager?.isMandatoryPasswordModalOpen) {
+              window.UIManager.closeChangePasswordModal(false);
+            }
+            return;
+          }
           // Modais secundários / de topo primeiro
           const recModal = document.getElementById('recurring-bill-modal');
           if (recModal && !recModal.classList.contains('hidden')) {
@@ -3579,14 +3598,15 @@
         if (btnText) btnText.textContent = 'Autenticando...';
 
         try {
-          const { user, profile, requiresPasswordChange } = await window.AuthService.login(email, pass);
-          if (requiresPasswordChange) {
-            window.UIManager.showToast('Primeiro acesso detectado! Altere sua senha provisória para continuar.', 'info', 4500);
-            window.UIManager.showResetPasswordScreen(user, true);
-            return;
-          }
-          window.UIManager.showToast(`Bem-vindo(a), ${profile?.nome || user.email}!`, 'success');
+          const { user, profile, mustChangePassword, requiresPasswordChange } = await window.AuthService.login(email, pass);
+          const needsChange = Boolean(mustChangePassword || requiresPasswordChange);
           await this._bootstrapAuthenticatedApp(user, profile);
+          if (needsChange) {
+            window.UIManager.openChangePasswordModal({ mandatory: true });
+            window.UIManager.showToast('Senha provisória detectada! Defina sua nova senha para continuar.', 'info', 5000);
+          } else {
+            window.UIManager.showToast(`Bem-vindo(a), ${profile?.nome || user.email}!`, 'success');
+          }
         } catch (err) {
           if (alertBox && alertText) {
             alertText.textContent = err.message || 'Erro ao realizar login.';
@@ -3697,9 +3717,98 @@
         }
       });
 
-      // 8. Botão Superior de Logout
+      // 8. Botão Superior de Alterar Senha (disponível para Master e Operador)
+      document.getElementById('btn-header-change-password')?.addEventListener('click', () => {
+        window.UIManager.openChangePasswordModal({ mandatory: false });
+      });
+
+      // 8b. Controles do Modal de Alteração de Senha (#change-password-modal)
+      document.getElementById('btn-close-change-password-modal')?.addEventListener('click', () => {
+        window.UIManager.closeChangePasswordModal(false);
+      });
+
+      document.getElementById('btn-cancel-change-password-modal')?.addEventListener('click', () => {
+        window.UIManager.closeChangePasswordModal(false);
+      });
+
+      document.getElementById('change-password-modal')?.addEventListener('click', (e) => {
+        if (e.target.id === 'change-password-modal' && !window.UIManager?.isMandatoryPasswordModalOpen) {
+          window.UIManager.closeChangePasswordModal(false);
+        }
+      });
+
+      const bindPasswordEyeToggle = (btnId, inputId) => {
+        document.getElementById(btnId)?.addEventListener('click', (e) => {
+          const input = document.getElementById(inputId);
+          const toggleBtn = e.currentTarget;
+          if (!input || !toggleBtn) return;
+          const isPass = input.type === 'password';
+          input.type = isPass ? 'text' : 'password';
+          toggleBtn.innerHTML = `<i data-lucide="${isPass ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
+          if (window.lucide) window.lucide.createIcons();
+        });
+      };
+      bindPasswordEyeToggle('btn-toggle-modal-new-pass', 'modal-new-password');
+      bindPasswordEyeToggle('btn-toggle-modal-confirm-pass', 'modal-confirm-password');
+
+      document.getElementById('form-change-password-modal')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const newPass = document.getElementById('modal-new-password')?.value.trim() || '';
+        const confirmPass = document.getElementById('modal-confirm-password')?.value.trim() || '';
+        const alertBox = document.getElementById('change-password-modal-alert');
+        const alertText = document.getElementById('change-password-modal-alert-text');
+        const submitBtn = document.getElementById('btn-submit-change-password-modal');
+        const submitText = document.getElementById('btn-submit-change-password-text');
+        const wasMandatory = Boolean(window.UIManager?.isMandatoryPasswordModalOpen);
+
+        const showErr = (msg) => {
+          if (alertBox && alertText) {
+            alertText.textContent = msg;
+            alertBox.classList.remove('hidden');
+          } else {
+            window.UIManager.showToast(msg, 'warning');
+          }
+        };
+
+        if (alertBox) alertBox.classList.add('hidden');
+
+        if (newPass.length < 6) {
+          showErr('A nova senha deve ter no mínimo 6 caracteres.');
+          document.getElementById('modal-new-password')?.focus();
+          return;
+        }
+
+        if (newPass !== confirmPass) {
+          showErr('As senhas informadas não coincidem. Digite a mesma senha nos dois campos.');
+          document.getElementById('modal-confirm-password')?.focus();
+          return;
+        }
+
+        if (submitBtn) submitBtn.disabled = true;
+        if (submitText) submitText.textContent = 'Salvando nova senha...';
+
+        try {
+          await window.AuthService.updatePassword(newPass);
+          window.UIManager.closeChangePasswordModal(true);
+          window.UIManager.showToast('Senha atualizada com sucesso!', 'success', 4500);
+          if (wasMandatory) {
+            this.checkDailyAlertPopup();
+          }
+        } catch (err) {
+          console.error('Erro ao alterar senha:', err);
+          showErr(err.message || 'Erro ao atualizar sua senha no Supabase.');
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
+          if (submitText) {
+            submitText.textContent = wasMandatory ? 'Salvar Nova Senha e Continuar' : 'Salvar Nova Senha';
+          }
+        }
+      });
+
+      // 9. Botão Superior de Logout
       document.getElementById('btn-header-logout')?.addEventListener('click', async () => {
         if (confirm('Deseja realmente sair do sistema de gestão financeira?')) {
+          window.UIManager.closeChangePasswordModal(true);
           await window.AuthService.logout();
           this._resetSessionState();
           window.UIManager.showToast('Sessão encerrada com segurança.', 'info');

@@ -3360,6 +3360,79 @@
 
 
 
+    /**
+     * Abre o modal de alteração de senha.
+     * - mandatory = true: troca obrigatória de senha provisória (sem botão fechar/cancelar)
+     * - mandatory = false: alteração voluntária pelo usuário logado (Master ou Operador)
+     * @param {{ mandatory?: boolean }} options
+     */
+    openChangePasswordModal({ mandatory = false } = {}) {
+      const modal = document.getElementById('change-password-modal');
+      if (!modal) return;
+
+      this.isMandatoryPasswordModalOpen = Boolean(mandatory);
+
+      const titleEl = document.getElementById('change-password-modal-title');
+      const subtitleEl = document.getElementById('change-password-modal-subtitle');
+      const mandatoryNotice = document.getElementById('change-password-mandatory-notice');
+      const closeBtn = document.getElementById('btn-close-change-password-modal');
+      const cancelBtn = document.getElementById('btn-cancel-change-password-modal');
+      const submitBtn = document.getElementById('btn-submit-change-password-modal');
+      const submitText = document.getElementById('btn-submit-change-password-text');
+      const alertBox = document.getElementById('change-password-modal-alert');
+      const form = document.getElementById('form-change-password-modal');
+      const newPassInput = document.getElementById('modal-new-password');
+      const confirmPassInput = document.getElementById('modal-confirm-password');
+
+      if (form) form.reset();
+      if (newPassInput) newPassInput.type = 'password';
+      if (confirmPassInput) confirmPassInput.type = 'password';
+      if (alertBox) alertBox.classList.add('hidden');
+
+      if (mandatory) {
+        if (titleEl) titleEl.textContent = 'Alteração Obrigatória de Senha';
+        if (subtitleEl) subtitleEl.textContent = 'Defina sua nova senha definitiva para continuar';
+        if (mandatoryNotice) mandatoryNotice.classList.remove('hidden');
+        if (closeBtn) closeBtn.classList.add('hidden');
+        if (cancelBtn) cancelBtn.classList.add('hidden');
+        if (submitBtn) submitBtn.classList.add('w-full');
+        if (submitText) submitText.textContent = 'Salvar Nova Senha e Continuar';
+      } else {
+        if (titleEl) titleEl.textContent = 'Alterar Minha Senha';
+        if (subtitleEl) subtitleEl.textContent = 'Escolha uma nova senha com no mínimo 6 caracteres';
+        if (mandatoryNotice) mandatoryNotice.classList.add('hidden');
+        if (closeBtn) closeBtn.classList.remove('hidden');
+        if (cancelBtn) cancelBtn.classList.remove('hidden');
+        if (submitBtn) submitBtn.classList.remove('w-full');
+        if (submitText) submitText.textContent = 'Salvar Nova Senha';
+      }
+
+      modal.classList.remove('hidden');
+      document.body.classList.add('overflow-hidden');
+
+      if (window.lucide) window.lucide.createIcons();
+      setTimeout(() => newPassInput?.focus(), 60);
+    }
+
+    /**
+     * Fecha o modal de alteração de senha (bloqueado se for obrigatório, salvo force = true)
+     * @param {boolean} force
+     */
+    closeChangePasswordModal(force = false) {
+      if (this.isMandatoryPasswordModalOpen && !force) {
+        return;
+      }
+      const modal = document.getElementById('change-password-modal');
+      if (modal) modal.classList.add('hidden');
+      this.isMandatoryPasswordModalOpen = false;
+      document.body.classList.remove('overflow-hidden');
+
+      const form = document.getElementById('form-change-password-modal');
+      if (form) form.reset();
+      const alertBox = document.getElementById('change-password-modal-alert');
+      if (alertBox) alertBox.classList.add('hidden');
+    }
+
   }
 
   window.UIManager = new UIManager();

@@ -13,9 +13,13 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   email TEXT NOT NULL UNIQUE,
   role TEXT NOT NULL DEFAULT 'operator' CHECK (role IN ('master', 'operator', 'operador')),
   ativo BOOLEAN NOT NULL DEFAULT true,
+  must_change_password BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
+
+-- Garante a coluna must_change_password caso a tabela profiles já exista
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT false;
 
 -- Caso a tabela profiles já exista com constraint anterior, atualiza para aceitar 'master', 'operator' e 'operador'
 ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_role_check;
@@ -93,18 +97,20 @@ BEGIN
     v_role := 'operator';
   END IF;
 
-  INSERT INTO public.profiles (id, nome, email, role, ativo)
+  INSERT INTO public.profiles (id, nome, email, role, ativo, must_change_password)
   VALUES (
     NEW.id,
     COALESCE(NEW.raw_user_meta_data->>'nome', split_part(NEW.email, '@', 1)),
     NEW.email,
     v_role,
-    true
+    true,
+    COALESCE((NEW.raw_user_meta_data->>'must_change_password')::boolean, false)
   )
   ON CONFLICT (id) DO UPDATE
   SET
     nome = COALESCE(EXCLUDED.nome, public.profiles.nome),
     email = EXCLUDED.email,
+    must_change_password = COALESCE(EXCLUDED.must_change_password, public.profiles.must_change_password),
     updated_at = now();
   RETURN NEW;
 END;

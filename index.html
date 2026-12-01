@@ -408,6 +408,15 @@
           </div>
           <button
             type="button"
+            id="btn-header-change-password"
+            class="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 hover:bg-slate-50 dark:bg-slate-800/60 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-300 text-xs font-semibold transition-all shadow-2xs active:scale-95 cursor-pointer"
+            title="Alterar sua senha de acesso"
+          >
+            <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Alterar Senha</span>
+          </button>
+          <button
+            type="button"
             id="btn-header-users"
             class="hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/80 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 text-xs font-bold transition-all shadow-2xs active:scale-95 cursor-pointer"
             title="Abrir seção de criação e gestão de usuários (Exclusivo Master)"
@@ -2987,6 +2996,139 @@
     </div>
   </div>
 
+  <!-- ========================================================================= -->
+  <!-- MODAL DE ALTERAÇÃO DE SENHA (OBRIGATÓRIO NO 1º ACESSO OU VOLUNTÁRIO)      -->
+  <!-- ========================================================================= -->
+  <div
+    id="change-password-modal"
+    class="hidden fixed inset-0 z-[1100] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="change-password-modal-title"
+  >
+    <div class="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-emerald-200/80 dark:border-emerald-900/60 overflow-hidden">
+      <!-- Cabeçalho do Modal -->
+      <div class="px-5 py-4 bg-gradient-to-r from-emerald-50 to-teal-50/70 dark:from-emerald-950/60 dark:to-slate-900 border-b border-emerald-100 dark:border-emerald-900/50 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div id="change-password-modal-icon-box" class="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+            <i data-lucide="key-round" class="w-5 h-5"></i>
+          </div>
+          <div class="min-w-0">
+            <h3 id="change-password-modal-title" class="text-sm font-extrabold text-slate-900 dark:text-white leading-tight">
+              Alterar Senha
+            </h3>
+            <p id="change-password-modal-subtitle" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+              Defina sua nova senha de acesso ao sistema
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          id="btn-close-change-password-modal"
+          class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white/80 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer shrink-0"
+          title="Fechar"
+        >
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Corpo do Modal -->
+      <form id="form-change-password-modal" class="p-5 space-y-4">
+        <!-- Aviso de Troca Obrigatória (exibido quando must_change_password = true) -->
+        <div id="change-password-mandatory-notice" class="hidden p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 text-xs leading-relaxed flex items-start gap-2.5">
+          <i data-lucide="shield-alert" class="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"></i>
+          <div>
+            <strong class="block font-bold">Senha provisória detectada</strong>
+            <span>Por segurança, crie uma nova senha pessoal definitiva (mínimo 6 caracteres) antes de continuar usando o sistema.</span>
+          </div>
+        </div>
+
+        <!-- Alerta de Validação / Erro -->
+        <div id="change-password-modal-alert" class="hidden p-3 rounded-xl text-xs font-semibold flex items-center gap-2 bg-rose-50 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+          <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+          <span id="change-password-modal-alert-text"></span>
+        </div>
+
+        <!-- Nova Senha -->
+        <div>
+          <label for="modal-new-password" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
+            <i data-lucide="lock" class="w-3.5 h-3.5 text-emerald-600"></i>
+            <span>Nova Senha * (mínimo 6 caracteres)</span>
+          </label>
+          <div class="relative">
+            <input
+              type="password"
+              id="modal-new-password"
+              name="new-password"
+              required
+              minlength="6"
+              autocomplete="new-password"
+              placeholder="Digite sua nova senha"
+              class="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none transition-all"
+            />
+            <button
+              type="button"
+              id="btn-toggle-modal-new-pass"
+              tabindex="-1"
+              class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer p-0.5"
+              title="Mostrar/Ocultar senha"
+            >
+              <i data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Confirmar Nova Senha -->
+        <div>
+          <label for="modal-confirm-password" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
+            <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-600"></i>
+            <span>Confirmar Nova Senha *</span>
+          </label>
+          <div class="relative">
+            <input
+              type="password"
+              id="modal-confirm-password"
+              name="confirm-password"
+              required
+              minlength="6"
+              autocomplete="new-password"
+              placeholder="Repita a nova senha"
+              class="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none transition-all"
+            />
+            <button
+              type="button"
+              id="btn-toggle-modal-confirm-pass"
+              tabindex="-1"
+              class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer p-0.5"
+              title="Mostrar/Ocultar confirmação"
+            >
+              <i data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Rodapé de Ações -->
+        <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+          <button
+            type="button"
+            id="btn-cancel-change-password-modal"
+            class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            id="btn-submit-change-password-modal"
+            class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md shadow-emerald-600/20 transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <i data-lucide="check" class="w-4 h-4"></i>
+            <span id="btn-submit-change-password-text">Salvar Nova Senha</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   </div> <!-- FIM DO #app-wrapper (CONTEÚDO PRINCIPAL BLOQUEADO) -->
 
   <!-- ========================================================================= -->
@@ -2997,16 +3139,16 @@
   <!-- ========================================================================= -->
   <!-- SCRIPTS DA APLICAÇÃO (CARREGADOS NA ORDEM DE DEPENDÊNCIA)                 -->
   <!-- ========================================================================= -->
-  <script src="./js/supabaseConfig.js?v=20261130_delrpc"></script>
-  <script src="./js/authService.js?v=20261130_delrpc"></script>
-  <script src="./js/config.js?v=20261130_delrpc"></script>
-  <script src="./js/mockData.js?v=20261130_delrpc"></script>
-  <script src="./js/storage.js?v=20261130_delrpc"></script>
-  <script src="./js/billService.js?v=20261130_delrpc"></script>
-  <script src="./js/chartService.js?v=20261130_delrpc"></script>
-  <script src="./js/exportService.js?v=20261130_delrpc"></script>
-  <script src="./js/ui.js?v=20261130_delrpc"></script>
-  <script src="./js/app.js?v=20261130_delrpc"></script>
+  <script src="./js/supabaseConfig.js?v=20261130_passmodal"></script>
+  <script src="./js/authService.js?v=20261130_passmodal"></script>
+  <script src="./js/config.js?v=20261130_passmodal"></script>
+  <script src="./js/mockData.js?v=20261130_passmodal"></script>
+  <script src="./js/storage.js?v=20261130_passmodal"></script>
+  <script src="./js/billService.js?v=20261130_passmodal"></script>
+  <script src="./js/chartService.js?v=20261130_passmodal"></script>
+  <script src="./js/exportService.js?v=20261130_passmodal"></script>
+  <script src="./js/ui.js?v=20261130_passmodal"></script>
+  <script src="./js/app.js?v=20261130_passmodal"></script>
 
 </body>
 </html>

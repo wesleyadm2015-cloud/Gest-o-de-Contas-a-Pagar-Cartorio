@@ -74,13 +74,56 @@
     }
 
     /**
-     * Verifica se o usuário precisa trocar a senha provisória antes de acessar o sistema
+     * Verifica se o usuário precisa trocar a senha provisória antes de usar o sistema
+     * Prioriza o campo `must_change_password` da tabela `public.profiles`
      * @param {Object} user
+     * @param {Object} [profile=this.currentProfile]
      * @returns {boolean}
      */
-    needsPasswordChange(user) {
-      if (!user) return false;
-      return Boolean(user.user_metadata && user.user_metadata.must_change_password === true);
+    needsPasswordChange(user, profile = this.currentProfile) {
+      if (profile && typeof profile.must_change_password === 'boolean') {
+        return profile.must_change_password === true;
+      }
+      if (user && user.user_metadata && user.user_metadata.must_change_password === true) {
+        return true;
+      }
+      return false;
+    }
+
+    /**
+     * Consulta diretamente `must_change_password` do usuário na tabela `public.profiles`
+     * @param {string} userId
+     * @returns {Promise<boolean>}
+     */
+    async checkMustChangePassword(userId) {
+      if (!this.isLiveConfigured || !this._client || !userId) {
+        return Boolean(this.currentProfile?.must_change_password === true);
+      }
+
+      try {
+        const { data, error } = await this._client
+          .from('profiles')
+          .select('must_change_password')
+          .eq('id', userId)
+          .maybeSingle();
+
+        if (error) {
+          console.warn('[AuthService] Aviso ao consultar must_change_password em profiles:', error.message);
+          return this.needsPasswordChange(this.currentUser, this.currentProfile);
+        }
+
+        if (data && typeof data.must_change_password === 'boolean') {
+          if (this.currentProfile && this.currentProfile.id === userId) {
+            this.currentProfile.must_change_password = data.must_change_password;
+            this._saveCachedProfile(this.currentProfile);
+          }
+          return data.must_change_password === true;
+        }
+      } catch (err) {
+        console.warn('[AuthService] Falha ao consultar must_change_password:', err);
+      }
+
+      return this.needsPasswordChange(this.currentUser, this.currentProfile);
     }
 
     /**
@@ -167,8 +210,8 @@
 
       const notifyAuthenticated = (user, profile) => {
         if (!user) return;
-        if (this.isRecoveryMode || this.needsPasswordChange(user)) {
-          notifyPasswordChange(user, this.isFirstAccessValidation || this.needsPasswordChange(user));
+        if (this.isRecoveryMode) {
+          notifyPasswordChange(user, this.isFirstAccessValidation);
           return;
         }
         if (this._lastNotifiedUserId === user.id) return;
@@ -209,9 +252,8 @@
             return;
           }
 
-          // Se acabou de validar o e-mail ou tem senha provisória pendente, força troca de senha antes de liberar
-          if (this.isRecoveryMode || this.needsPasswordChange(session.user)) {
-            notifyPasswordChange(session.user, this.isFirstAccessValidation || this.needsPasswordChange(session.user));
+          if (this.isRecoveryMode) {
+            notifyPasswordChange(session.user, this.isFirstAccessValidation);
             return;
           }
 
@@ -241,9 +283,9 @@
         if (session && session.user) {
           this.currentUser = session.user;
 
-          if (this.isRecoveryMode || this.needsPasswordChange(session.user)) {
+          if (this.isRecoveryMode) {
             await this._loadUserProfile(session.user.id);
-            notifyPasswordChange(session.user, this.isFirstAccessValidation || this.needsPasswordChange(session.user));
+            notifyPasswordChange(session.user, this.isFirstAccessValidation);
             return;
           }
 
@@ -254,7 +296,7 @@
             this.currentProfile = cachedProfile;
             notifyAuthenticated(this.currentUser, this.currentProfile);
 
-            // Revalidação silenciosa em background
+            // Revalidação silenciosa em background (inclui checagem de must_change_password)
             this._loadUserProfile(session.user.id).then(async (freshProfile) => {
               if (freshProfile && freshProfile.ativo === false) {
                 await this.logout();
@@ -267,6 +309,9 @@
               if (freshProfile && window.UIManager) {
                 window.UIManager.updateHeaderUserProfile(freshProfile);
                 window.UIManager.applyRoleAccess(freshProfile.role);
+                if (freshProfile.must_change_password === true) {
+                  window.UIManager.openChangePasswordModal({ mandatory: true });
+                }
               }
             }).catch(() => {});
             return;
@@ -378,12 +423,17 @@
 
         if (data) {
           const resolvedRole = isPrimaryMaster ? 'master' : this.normalizeRole(data.role);
+          const mustChangePass =
+            typeof data.must_change_password === 'boolean'
+              ? data.must_change_password
+              : Boolean(this.currentUser?.user_metadata?.must_change_password === true);
           const normalized = {
             ...data,
             nome: data.nome || data.name || (data.email ? data.email.split('@')[0] : 'Usuário'),
             role: resolvedRole,
             rawRole: data.role,
-            ativo: isPrimaryMaster ? true : data.ativo !== false
+            ativo: isPrimaryMaster ? true : data.ativo !== false,
+            must_change_password: mustChangePass
           };
           this.currentProfile = normalized;
           this._saveCachedProfile(normalized);
@@ -497,13 +547,19 @@
         throw new Error('Seu acesso está inativo no sistema. Contate o administrador Master.');
       }
 
-      const requiresPasswordChange = this.needsPasswordChange(data.user);
-      if (requiresPasswordChange) {
-        this.isRecoveryMode = true;
-        this.isFirstAccessValidation = true;
+      // Consulta explicitamente must_change_password na tabela public.profiles logo após o login
+      const mustChangePassword = await this.checkMustChangePassword(data.user.id);
+      if (this.currentProfile) {
+        this.currentProfile.must_change_password = mustChangePassword;
+        this._saveCachedProfile(this.currentProfile);
       }
 
-      return { user: data.user, profile: this.currentProfile, requiresPasswordChange };
+      return {
+        user: data.user,
+        profile: this.currentProfile,
+        mustChangePassword,
+        requiresPasswordChange: mustChangePassword
+      };
     }
 
     /**
@@ -616,6 +672,22 @@
         throw new Error(error.message || 'Falha ao atualizar senha.');
       }
 
+      // Atualiza must_change_password = false na tabela public.profiles para o usuário logado
+      const targetUserId = data?.user?.id || this.currentUser?.id;
+      if (targetUserId) {
+        const { error: profileErr } = await this._client
+          .from('profiles')
+          .update({
+            must_change_password: false,
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', targetUserId);
+
+        if (profileErr) {
+          console.warn('[AuthService] Aviso ao atualizar must_change_password em public.profiles:', profileErr.message);
+        }
+      }
+
       this.isRecoveryMode = false;
       this.isFirstAccessValidation = false;
 
@@ -626,7 +698,16 @@
 
       if (data?.user) {
         this.currentUser = data.user;
-        await this._loadUserProfile(data.user.id);
+      }
+      if (this.currentProfile) {
+        this.currentProfile = {
+          ...this.currentProfile,
+          must_change_password: false
+        };
+        this._saveCachedProfile(this.currentProfile);
+      }
+      if (targetUserId) {
+        await this._loadUserProfile(targetUserId);
       }
 
       return true;
@@ -634,24 +715,39 @@
 
     /**
      * Helper para upsert/update em profiles com compatibilidade automática entre 'operator' e 'operador'
+     * e fallback seguro caso alguma coluna opcional ainda não exista no schema
      * @private
      */
     async _upsertProfileWithRoleCompat(payload) {
-      const firstAttempt = await this._client
+      let attemptPayload = { ...payload };
+      let res = await this._client
         .from('profiles')
-        .upsert(payload, { onConflict: payload.id ? 'id' : 'email' });
+        .upsert(attemptPayload, { onConflict: attemptPayload.id ? 'id' : 'email' });
 
       if (
-        firstAttempt.error &&
-        String(firstAttempt.error.message || '').includes('profiles_role_check') &&
-        (payload.role === 'operator' || payload.role === 'operador')
+        res.error &&
+        String(res.error.message || '').includes('profiles_role_check') &&
+        (attemptPayload.role === 'operator' || attemptPayload.role === 'operador')
       ) {
-        const altRole = payload.role === 'operator' ? 'operador' : 'operator';
-        return this._client
+        const altRole = attemptPayload.role === 'operator' ? 'operador' : 'operator';
+        attemptPayload = { ...attemptPayload, role: altRole };
+        res = await this._client
           .from('profiles')
-          .upsert({ ...payload, role: altRole }, { onConflict: payload.id ? 'id' : 'email' });
+          .upsert(attemptPayload, { onConflict: attemptPayload.id ? 'id' : 'email' });
       }
-      return firstAttempt;
+
+      if (
+        res.error &&
+        String(res.error.message || '').toLowerCase().includes('must_change_password') &&
+        'must_change_password' in attemptPayload
+      ) {
+        const { must_change_password, ...withoutFlag } = attemptPayload;
+        res = await this._client
+          .from('profiles')
+          .upsert(withoutFlag, { onConflict: withoutFlag.id ? 'id' : 'email' });
+      }
+
+      return res;
     }
 
     /**
@@ -790,10 +886,20 @@
           nome: cleanNome,
           email: cleanEmail,
           role: normalizedRole,
-          ativo: true
+          ativo: true,
+          must_change_password: true
         });
         if (profileErr) {
           console.warn('[AuthService] Aviso ao sincronizar perfil na tabela profiles:', profileErr.message);
+        } else {
+          // Garante explicitamente must_change_password = true na tabela public.profiles (especialmente no modo 'Definir Senha Inicial')
+          const { error: flagErr } = await this._client
+            .from('profiles')
+            .update({ must_change_password: true, updated_at: new Date().toISOString() })
+            .eq('id', signUpData.user.id);
+          if (flagErr) {
+            console.warn('[AuthService] Aviso ao marcar must_change_password=true em profiles:', flagErr.message);
+          }
         }
       }
 
