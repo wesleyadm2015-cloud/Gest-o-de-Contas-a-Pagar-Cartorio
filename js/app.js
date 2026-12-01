@@ -12,6 +12,7 @@
       this.allBills = [];
       this.filteredBills = [];
       this.allFixedExpenses = [];
+      this.allHolidays = [];
       this.allPortalExpenses = [];
       this.portalMeta = {};
       this.portalFilters = {
@@ -180,8 +181,8 @@
         }
         this._bootstrappedUserId = userId;
 
-        // Carrega configurações, períodos fechados, despesas fixas e portal extrajudicial em paralelo (nunca trava o boot)
-        const [, , , , loadedFixedExpenses, loadedPortalExpenses, loadedPortalMeta] = await Promise.all([
+        // Carrega configurações, períodos fechados, despesas fixas, feriados e portal extrajudicial em paralelo (nunca trava o boot)
+        const [, , loadedHolidays, , loadedFixedExpenses, loadedPortalExpenses, loadedPortalMeta] = await Promise.all([
           this._safeBootCall(() => window.StorageService.getCategories(), window.AppConfig.CATEGORIES || {}, 'categorias'),
           this._safeBootCall(() => window.StorageService.getHolidayParams(), window.AppConfig.HOLIDAY_PARAMS || {}, 'parâmetros de feriados'),
           this._safeBootCall(() => window.StorageService.getHolidays(), [], 'feriados'),
@@ -191,12 +192,21 @@
           this._safeBootCall(() => window.StorageService.getPortalMeta(), {}, 'conferência portal extrajudicial')
         ]);
 
+        this.allHolidays = Array.isArray(loadedHolidays) ? loadedHolidays : [];
+        if (window.AppConfig?.utils?.setHolidaysCache) {
+          window.AppConfig.utils.setHolidaysCache(this.allHolidays);
+        }
         this.allFixedExpenses = Array.isArray(loadedFixedExpenses) ? loadedFixedExpenses : [];
         this.allPortalExpenses = Array.isArray(loadedPortalExpenses) ? loadedPortalExpenses : [];
         this.portalMeta = (loadedPortalMeta && typeof loadedPortalMeta === 'object') ? loadedPortalMeta : {};
 
         const expBadgeBoot = document.getElementById('sidebar-count-expense-manager');
         if (expBadgeBoot) expBadgeBoot.textContent = String(this.allFixedExpenses.length);
+        const holBadgeBoot = document.getElementById('sidebar-count-holidays');
+        if (holBadgeBoot) {
+          const curYear = this.activeFilters.selectedYear || new Date().getFullYear();
+          holBadgeBoot.textContent = String(window.BillService.filterHolidaysByYear(this.allHolidays, curYear).length);
+        }
         this._updatePortalSidebarBadge();
 
         try {
@@ -336,13 +346,16 @@
           } else if (tableName === 'holidays') {
             const yearSelect = document.getElementById('holiday-filter-year');
             const year = yearSelect ? yearSelect.value : (this.activeFilters.selectedYear || '2026');
-            const holidays = await window.StorageService.getHolidays(year);
-            window.AppConfig.utils.reloadHolidays();
+            const allHol = await window.StorageService.getHolidays();
+            this.allHolidays = Array.isArray(allHol) ? allHol : [];
+            window.AppConfig.utils.setHolidaysCache(this.allHolidays);
+            const filteredHol = window.BillService.filterHolidaysByYear(this.allHolidays, year);
             if (this.activeTab === 'feriados') {
-              window.UIManager.renderHolidaysList(holidays, year);
+              window.UIManager.renderHolidaysList(filteredHol, year);
             }
+            const holidaysBadge = document.getElementById('sidebar-count-holidays');
+            if (holidaysBadge) holidaysBadge.textContent = String(filteredHol.length);
             this.applyFiltersAndRender();
-            await this.updateAdminSidebarBadges();
           } else if (tableName === 'fixed_expenses' || tableName === 'recurring_bills') {
             const fixed = await window.StorageService.getFixedExpenses();
             this.allFixedExpenses = Array.isArray(fixed) ? fixed : [];
@@ -351,14 +364,16 @@
             if (this.activeTab === 'despesas-fixas') {
               window.UIManager.renderExpenseFixedBills(this.allFixedExpenses);
             }
+          } else if (tableName === 'closed_periods') {
+            await window.StorageService.getClosedPeriods();
+            this.applyFiltersAndRender();
           } else if (tableName === 'app_settings') {
             const params = await window.StorageService.getHolidayParams();
             if (this.activeTab === 'feriados') {
               window.UIManager.renderHolidayParams(params);
             }
-            const [, , portalExpenses, portalMeta] = await Promise.all([
+            const [, portalExpenses, portalMeta] = await Promise.all([
               window.StorageService.getBudgetSettings(),
-              window.StorageService.getClosedPeriods(),
               window.StorageService.getPortalExpenses(),
               window.StorageService.getPortalMeta()
             ]);
@@ -383,10 +398,14 @@
       if (window.StorageService && typeof window.StorageService.unsubscribeRealtime === 'function') {
         window.StorageService.unsubscribeRealtime();
       }
+      if (window.StorageService && typeof window.StorageService.setClosedPeriodsCache === 'function') {
+        window.StorageService.setClosedPeriodsCache({});
+      }
       this._bootstrappedUserId = null;
       this.allBills = [];
       this.filteredBills = [];
       this.allFixedExpenses = [];
+      this.allHolidays = [];
       this.allPortalExpenses = [];
       this.portalMeta = {};
       this.allUsers = [];
@@ -651,9 +670,13 @@
         if (usersBadge) usersBadge.textContent = users.length;
 
         const currentYear = this.activeFilters.selectedYear || new Date().getFullYear();
-        const holidays = await window.StorageService.getHolidays(currentYear);
+        const holidaysSource = Array.isArray(this.allHolidays) && this.allHolidays.length > 0
+          ? this.allHolidays
+          : await window.StorageService.getHolidays().catch(() => []);
+        this.allHolidays = holidaysSource;
+        const holidaysForYear = window.BillService.filterHolidaysByYear(holidaysSource, currentYear);
         const holidaysBadge = document.getElementById('sidebar-count-holidays');
-        if (holidaysBadge) holidaysBadge.textContent = holidays.length;
+        if (holidaysBadge) holidaysBadge.textContent = String(holidaysForYear.length);
 
         const fixedList = Array.isArray(this.allFixedExpenses) && this.allFixedExpenses.length > 0
           ? this.allFixedExpenses
@@ -847,9 +870,17 @@
         this.activeSidebarId = 'sidebar-btn-holidays';
         const yearSelect = document.getElementById('holiday-filter-year');
         const year = yearSelect ? yearSelect.value : (this.activeFilters.selectedYear || '2026');
-        window.StorageService.getHolidays(year).then((holidays) => {
-          window.UIManager.renderHolidaysList(holidays, year);
-        });
+        window.UIManager.renderHolidaysList(window.BillService.filterHolidaysByYear(this.allHolidays || [], year), year);
+        window.StorageService.getHolidays()
+          .then((allHol) => {
+            this.allHolidays = Array.isArray(allHol) ? allHol : [];
+            window.AppConfig.utils.setHolidaysCache(this.allHolidays);
+            window.UIManager.renderHolidaysList(window.BillService.filterHolidaysByYear(this.allHolidays, year), year);
+          })
+          .catch((err) => {
+            console.error('Erro ao carregar feriados:', err);
+            window.UIManager.showToast(err?.message || 'Erro ao carregar feriados do Supabase.', 'error', 5000);
+          });
         window.StorageService.getHolidayParams().then((params) => {
           window.UIManager.renderHolidayParams(params);
         });
@@ -1472,10 +1503,16 @@
       document.getElementById('annual-summary-table-body')?.addEventListener('click', async (e) => {
         const lockBtn = e.target.closest('.btn-toggle-period-lock');
         if (lockBtn) {
+          if (window.AuthService && !window.AuthService.isMaster()) {
+            window.UIManager.showToast('Acesso restrito: apenas administradores Master podem fechar ou reabrir períodos.', 'warning', 4500);
+            return;
+          }
+
           const year = parseInt(lockBtn.dataset.year, 10);
           const monthIndex = parseInt(lockBtn.dataset.month, 10);
           const monthLabel = lockBtn.dataset.monthLabel || `${(window.AppConfig.MONTH_NAMES && window.AppConfig.MONTH_NAMES[monthIndex]) || 'Mês'} de ${year}`;
           const isCurrentlyClosed = lockBtn.dataset.closed === 'true';
+          const nextClosed = !isCurrentlyClosed;
 
           const confirmMsg = isCurrentlyClosed
             ? `Deseja REABRIR o período de ${monthLabel}?\n\nApós reaberto, será possível cadastrar, editar, quitar e excluir despesas deste mês novamente.`
@@ -1483,21 +1520,34 @@
 
           if (!confirm(confirmMsg)) return;
 
-          lockBtn.disabled = true;
+          // Atualização otimista imediata na tela (reverte automaticamente se o Supabase retornar erro)
+          const periodKey = window.StorageService.getPeriodKey(year, monthIndex);
+          const prevMap = window.StorageService.getClosedPeriodsSync();
+          const userId = window.AuthService?.getCurrentUser?.()?.id || null;
+          const optimisticMap = window.BillService.applyPeriodLockState(prevMap, periodKey, nextClosed, {
+            year,
+            month: monthIndex + 1,
+            closed_by: userId,
+            closed_at: new Date().toISOString()
+          });
+
+          window.StorageService.setClosedPeriodsCache(optimisticMap);
+          this.applyFiltersAndRender();
+          this._markLocalMutation('closed_periods');
+
           try {
             if (isCurrentlyClosed) {
               await window.StorageService.reopenPeriod(year, monthIndex);
-              window.UIManager.showToast(`Período de ${monthLabel} reaberto! Alterações liberadas.`, 'success', 4500);
+              window.UIManager.showToast(`Período de ${monthLabel} reaberto no Supabase! Alterações liberadas.`, 'success', 4500);
             } else {
               await window.StorageService.closePeriod(year, monthIndex);
-              window.UIManager.showToast(`Período de ${monthLabel} fechado! Alterações bloqueadas até reabertura.`, 'info', 4500);
+              window.UIManager.showToast(`Período de ${monthLabel} fechado no Supabase! Alterações bloqueadas até reabertura.`, 'info', 4500);
             }
-            this.applyFiltersAndRender();
           } catch (err) {
-            console.error('Erro ao alterar status do período:', err);
-            window.UIManager.showToast(err.message || 'Erro ao atualizar status do período no Supabase.', 'error', 5500);
-          } finally {
-            lockBtn.disabled = false;
+            console.error('Erro ao alterar status do período (revertendo):', err);
+            window.StorageService.setClosedPeriodsCache(prevMap);
+            this.applyFiltersAndRender();
+            window.UIManager.showToast(err.message || 'Erro ao atualizar status do período no Supabase. Alteração revertida.', 'error', 5500);
           }
           return;
         }
@@ -1748,6 +1798,7 @@
 
         const bill = this.allBills.find((b) => b.id === billId);
         if (!bill) return;
+        if (this._isBillPeriodLocked(bill, 'quitar despesas')) return;
 
         const todayISO = window.AppConfig.utils.toISODateString();
         await window.StorageService.update(billId, {
@@ -2622,13 +2673,13 @@
       });
 
       // =========================================================================
-      // EVENTOS: 2. CADASTRO DE FERIADOS
+      // EVENTOS: 2. CADASTRO DE FERIADOS (public.holidays no Supabase)
       // =========================================================================
-      const loadAndRenderHolidays = async () => {
+      const renderHolidaysFromMemory = () => {
         const yearSelect = document.getElementById('holiday-filter-year');
         const year = yearSelect ? yearSelect.value : (this.activeFilters.selectedYear || '2026');
-        const holidays = await window.StorageService.getHolidays(year);
-        window.UIManager.renderHolidaysList(holidays, year);
+        const filtered = window.BillService.filterHolidaysByYear(this.allHolidays || [], year);
+        window.UIManager.renderHolidaysList(filtered, year);
       };
 
       document.getElementById('sidebar-btn-holidays')?.addEventListener('click', () => {
@@ -2766,8 +2817,8 @@
       document.getElementById('btn-run-holiday-sim')?.addEventListener('click', runHolidaySimulation);
       document.getElementById('sim-date-input')?.addEventListener('change', runHolidaySimulation);
 
-      document.getElementById('holiday-filter-year')?.addEventListener('change', async () => {
-        await loadAndRenderHolidays();
+      document.getElementById('holiday-filter-year')?.addEventListener('change', () => {
+        renderHolidaysFromMemory();
       });
 
       document.getElementById('holiday-form')?.addEventListener('submit', async (e) => {
@@ -2775,27 +2826,40 @@
         const dateInput = document.getElementById('holiday-date');
         const nameInput = document.getElementById('holiday-name');
         const typeInput = document.getElementById('holiday-type');
+        const submitBtn = document.getElementById('btn-submit-holiday');
 
         const date = dateInput.value;
         const name = nameInput.value.trim();
-        const type = typeInput.value;
+        const scope = typeInput.value;
 
         if (!date || !name) {
           window.UIManager.showToast('Preencha a data e a descrição do feriado.', 'warning');
           return;
         }
 
+        window.UIManager.setButtonLoading(submitBtn, true, 'Salvando...');
         try {
-          await window.StorageService.saveHoliday({ date, name, type });
-          window.UIManager.showToast(`Feriado "${name}" salvo no Supabase com sucesso!`, 'success');
+          this._markLocalMutation('holidays');
+          const savedHoliday = await window.StorageService.saveHoliday({
+            holiday_date: date,
+            name,
+            scope
+          });
+
+          // Atualiza apenas o registro retornado por .select().single() em memória sem recarregar toda a tabela
+          this.allHolidays = window.BillService.upsertHolidayInList(this.allHolidays, savedHoliday);
+          window.AppConfig.utils.setHolidaysCache(this.allHolidays);
+
           nameInput.value = '';
-          await loadAndRenderHolidays();
-          this.updateAdminSidebarBadges();
-          // Recalcula alerta diário, vencimentos efetivos e filtros pois a regra de dias úteis foi atualizada
-          await this.loadData();
+          renderHolidaysFromMemory();
+          // Recalcula vencimentos efetivos, alertas e dias úteis em memória sem SELECT * em bills
+          this.applyFiltersAndRender();
+          window.UIManager.showToast(`Feriado "${savedHoliday.name}" salvo no Supabase com sucesso!`, 'success');
         } catch (err) {
           console.error('Erro ao salvar feriado:', err);
           window.UIManager.showToast(err.message || 'Erro ao gravar feriado no Supabase.', 'error', 5500);
+        } finally {
+          window.UIManager.setButtonLoading(submitBtn, false);
         }
       });
 
@@ -2805,29 +2869,50 @@
           const holId = deleteBtn.dataset.holidayId;
           const holName = deleteBtn.dataset.holidayName || 'este feriado';
           if (confirm(`Deseja remover o feriado "${holName}"?`)) {
+            // Atualização otimista imediata na interface (reverte se o Supabase retornar erro)
+            const prevHolidays = [...(this.allHolidays || [])];
+            this.allHolidays = window.BillService.removeHolidayFromList(this.allHolidays, holId);
+            window.AppConfig.utils.setHolidaysCache(this.allHolidays);
+            renderHolidaysFromMemory();
+            this.applyFiltersAndRender();
+            this._markLocalMutation('holidays');
+
             try {
               await window.StorageService.deleteHoliday(holId);
-              window.UIManager.showToast('Feriado removido do Supabase! Vencimentos e lembretes recalculados.', 'success');
-              await loadAndRenderHolidays();
-              this.updateAdminSidebarBadges();
-              await this.loadData();
+              window.UIManager.showToast(`Feriado "${holName}" removido do Supabase! Vencimentos recalculados.`, 'success');
             } catch (err) {
-              console.error('Erro ao excluir feriado:', err);
-              window.UIManager.showToast(err.message || 'Erro ao remover feriado no Supabase.', 'error', 5500);
+              console.error('Erro ao excluir feriado (revertendo):', err);
+              this.allHolidays = prevHolidays;
+              window.AppConfig.utils.setHolidaysCache(this.allHolidays);
+              renderHolidaysFromMemory();
+              this.applyFiltersAndRender();
+              window.UIManager.showToast(err.message || 'Erro ao remover feriado no Supabase. Alteração revertida.', 'error', 5500);
             }
           }
         }
       });
 
-      document.getElementById('btn-reset-default-holidays')?.addEventListener('click', async () => {
+      document.getElementById('btn-reset-default-holidays')?.addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
         const yearSelect = document.getElementById('holiday-filter-year');
         const year = yearSelect ? yearSelect.value : null;
-        if (confirm('Deseja restaurar os feriados oficiais padrão de São José dos Campos e do Brasil?')) {
-          await window.StorageService.resetDefaultHolidays(year);
-          window.UIManager.showToast('Feriados oficiais padrão restaurados! Vencimentos recalculados.', 'success');
-          await loadAndRenderHolidays();
-          this.updateAdminSidebarBadges();
-          await this.loadData();
+        const yearLabel = year && year !== 'todos' ? ` de ${year}` : '';
+        if (confirm(`Deseja restaurar os feriados oficiais padrão de São José dos Campos e do Brasil${yearLabel} no Supabase?`)) {
+          window.UIManager.setButtonLoading(btn, true, 'Restaurando...');
+          try {
+            this._markLocalMutation('holidays');
+            const updatedAll = await window.StorageService.resetDefaultHolidays(year);
+            this.allHolidays = Array.isArray(updatedAll) ? updatedAll : [];
+            window.AppConfig.utils.setHolidaysCache(this.allHolidays);
+            renderHolidaysFromMemory();
+            this.applyFiltersAndRender();
+            window.UIManager.showToast(`Feriados padrão SJC${yearLabel} restaurados no Supabase com sucesso!`, 'success');
+          } catch (err) {
+            console.error('Erro ao restaurar feriados padrão:', err);
+            window.UIManager.showToast(err.message || 'Erro ao restaurar feriados padrão no Supabase.', 'error', 5500);
+          } finally {
+            window.UIManager.setButtonLoading(btn, false);
+          }
         }
       });
 
@@ -3853,6 +3938,17 @@
 
       if (!dueDate) {
         window.UIManager.showToast('Por favor, selecione a data de vencimento.', 'warning');
+        return;
+      }
+
+      // Bloqueia criação, edição ou movimentação para período mensal fechado no Supabase
+      if (id) {
+        const existingBill = this.allBills.find((b) => String(b.id) === String(id));
+        if (existingBill && this._isBillPeriodLocked(existingBill, 'alterar despesas')) {
+          return;
+        }
+      }
+      if (this._isBillPeriodLocked({ dueDate }, id ? 'mover ou editar despesas' : 'cadastrar novas despesas')) {
         return;
       }
 

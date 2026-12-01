@@ -566,10 +566,22 @@
       },
 
       /**
-       * Recarrega a lista de feriados e parâmetros cadastrados no LocalStorage para o cache interno
+       * Define diretamente o cache em memória de feriados vindos de `public.holidays` (Supabase)
+       * @param {Array<Object>} holidays
        * @returns {Array<Object>}
        */
-      reloadHolidays() {
+      setHolidaysCache(holidays = []) {
+        const safeList = Array.isArray(holidays) ? [...holidays] : [];
+        window.AppConfig._holidaysCache = safeList;
+        return safeList;
+      },
+
+      /**
+       * Atualiza o cache em memória de feriados e parâmetros (priorizando dados do Supabase)
+       * @param {Array<Object>|null} holidays
+       * @returns {Array<Object>}
+       */
+      reloadHolidays(holidays = null) {
         try {
           const rawParams = localStorage.getItem('contadiaria_holiday_params_v1');
           if (rawParams) {
@@ -578,28 +590,30 @@
               window.AppConfig.HOLIDAY_PARAMS = parsedParams;
             }
           }
-
-          const raw = localStorage.getItem('contadiaria_holidays_v1');
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed)) {
-              window.AppConfig._holidaysCache = parsed;
-              return parsed;
-            }
-          }
         } catch (e) {
-          console.warn('Erro ao carregar feriados e parâmetros:', e);
+          console.warn('Erro ao carregar parâmetros de feriados:', e);
         }
-        window.AppConfig._holidaysCache = [...window.AppConfig.DEFAULT_HOLIDAYS];
+
+        if (Array.isArray(holidays)) {
+          window.AppConfig._holidaysCache = [...holidays];
+          return window.AppConfig._holidaysCache;
+        }
+        if (window.StorageService && Array.isArray(window.StorageService._holidaysCache)) {
+          window.AppConfig._holidaysCache = [...window.StorageService._holidaysCache];
+          return window.AppConfig._holidaysCache;
+        }
+        if (!Array.isArray(window.AppConfig._holidaysCache)) {
+          window.AppConfig._holidaysCache = [];
+        }
         return window.AppConfig._holidaysCache;
       },
 
       /**
-       * Retorna todos os feriados cadastrados no sistema
+       * Retorna todos os feriados cadastrados em memória (carregados de `public.holidays` no Supabase)
        * @returns {Array<Object>}
        */
       getHolidays() {
-        if (!window.AppConfig._holidaysCache) {
+        if (!Array.isArray(window.AppConfig._holidaysCache)) {
           return this.reloadHolidays();
         }
         return window.AppConfig._holidaysCache;
@@ -620,7 +634,7 @@
         }
         isoStr = (isoStr || '').trim();
         const holidays = this.getHolidays();
-        return holidays.find((h) => (h.date || '').trim() === isoStr) || null;
+        return holidays.find((h) => String(h.holidayDate || h.holiday_date || h.date || '').trim() === isoStr) || null;
       },
 
       /**

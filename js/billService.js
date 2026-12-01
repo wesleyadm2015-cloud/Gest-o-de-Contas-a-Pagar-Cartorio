@@ -95,6 +95,85 @@
     }
 
     /**
+     * Insere ou atualiza um feriado (`public.holidays`) no array em memória
+     * mantendo ordenação crescente por `holiday_date`, sem precisar recarregar toda a tabela.
+     * @param {Array<Object>} holidays
+     * @param {Object} savedHoliday
+     * @returns {Array<Object>}
+     */
+    upsertHolidayInList(holidays = [], savedHoliday) {
+      const cloned = Array.isArray(holidays) ? [...holidays] : [];
+      if (!savedHoliday) return cloned;
+      const savedDate = String(savedHoliday.holidayDate || savedHoliday.holiday_date || savedHoliday.date || '').trim();
+      const idx = cloned.findIndex(
+        (h) =>
+          (savedHoliday.id && String(h.id) === String(savedHoliday.id)) ||
+          (savedDate && String(h.holidayDate || h.holiday_date || h.date || '').trim() === savedDate)
+      );
+      if (idx !== -1) {
+        cloned[idx] = { ...cloned[idx], ...savedHoliday };
+      } else {
+        cloned.push(savedHoliday);
+      }
+      return cloned.sort((a, b) =>
+        String(a.holidayDate || a.holiday_date || a.date || '').localeCompare(
+          String(b.holidayDate || b.holiday_date || b.date || '')
+        )
+      );
+    }
+
+    /**
+     * Remove um feriado do array em memória pelo ID (para atualização otimista)
+     * @param {Array<Object>} holidays
+     * @param {string} id
+     * @returns {Array<Object>}
+     */
+    removeHolidayFromList(holidays = [], id) {
+      if (!id) return Array.isArray(holidays) ? [...holidays] : [];
+      return (Array.isArray(holidays) ? holidays : []).filter((h) => String(h.id) !== String(id));
+    }
+
+    /**
+     * Filtra a lista em memória de feriados por ano (ou retorna todos se 'todos')
+     * @param {Array<Object>} holidays
+     * @param {string|number} year
+     * @returns {Array<Object>}
+     */
+    filterHolidaysByYear(holidays = [], year = 'todos') {
+      const list = Array.isArray(holidays) ? holidays : [];
+      if (!year || String(year) === 'todos') return [...list];
+      const yStr = String(year);
+      return list.filter((h) => String(h.holidayDate || h.holiday_date || h.date || '').startsWith(yStr));
+    }
+
+    /**
+     * Aplica alteração otimista de fechamento/reabertura de período no mapa em memória
+     * @param {Object} closedMap
+     * @param {string} periodKey 'YYYY-MM'
+     * @param {boolean} isClosed
+     * @param {Object} [meta={}]
+     * @returns {Object}
+     */
+    applyPeriodLockState(closedMap = {}, periodKey, isClosed, meta = {}) {
+      const next = { ...(closedMap && typeof closedMap === 'object' ? closedMap : {}) };
+      if (!periodKey) return next;
+      if (isClosed) {
+        next[periodKey] = {
+          period_key: periodKey,
+          year: Number(meta.year) || parseInt(String(periodKey).split('-')[0], 10),
+          month: Number(meta.month) || parseInt(String(periodKey).split('-')[1], 10),
+          is_closed: true,
+          closed: true,
+          closed_by: meta.closed_by || null,
+          closed_at: meta.closed_at || new Date().toISOString()
+        };
+      } else {
+        delete next[periodKey];
+      }
+      return next;
+    }
+
+    /**
      * Filtra lançamentos do Portal Extrajudicial TJSP por competência (YYYY-MM), status, grupo e busca
      * @param {Array<Object>} entries
      * @param {Object} filters

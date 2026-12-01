@@ -899,6 +899,7 @@
               typeof window.StorageService.isPeriodClosed === 'function' &&
               window.StorageService.isPeriodClosed(targetYear, m.monthIndex)
             );
+            const canTogglePeriodLock = !window.AuthService || window.AuthService.isMaster();
             const rowClass = isClosed
               ? 'bg-rose-50/35 dark:bg-rose-950/15 hover:bg-rose-50/60 dark:hover:bg-rose-950/25'
               : isThisMonth
@@ -934,22 +935,26 @@
                              <span>Aberto</span>
                            </span>`
                     }
-                    <button
-                      type="button"
-                      class="btn-toggle-period-lock inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border shadow-2xs transition-all active:scale-95 cursor-pointer ${
-                        isClosed
-                          ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
-                          : 'bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border-slate-300 hover:border-rose-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700'
-                      }"
-                      data-year="${targetYear}"
-                      data-month="${m.monthIndex}"
-                      data-month-label="${fullMonthLabel}"
-                      data-closed="${isClosed ? 'true' : 'false'}"
-                      title="${isClosed ? `Reabrir período de ${fullMonthLabel} para permitir alterações` : `Fechar período de ${fullMonthLabel} para bloquear alterações`}"
-                    >
-                      <i data-lucide="${isClosed ? 'unlock' : 'lock'}" class="w-3.5 h-3.5"></i>
-                      <span>${isClosed ? 'Reabrir Período' : 'Fechar Período'}</span>
-                    </button>
+                    ${
+                      canTogglePeriodLock
+                        ? `<button
+                             type="button"
+                             class="btn-toggle-period-lock inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border shadow-2xs transition-all active:scale-95 cursor-pointer ${
+                               isClosed
+                                 ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
+                                 : 'bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border-slate-300 hover:border-rose-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700'
+                             }"
+                             data-year="${targetYear}"
+                             data-month="${m.monthIndex}"
+                             data-month-label="${fullMonthLabel}"
+                             data-closed="${isClosed ? 'true' : 'false'}"
+                             title="${isClosed ? `Reabrir período de ${fullMonthLabel} para permitir alterações` : `Fechar período de ${fullMonthLabel} para bloquear alterações`}"
+                           >
+                             <i data-lucide="${isClosed ? 'unlock' : 'lock'}" class="w-3.5 h-3.5"></i>
+                             <span>${isClosed ? 'Reabrir Período' : 'Fechar Período'}</span>
+                           </button>`
+                        : ''
+                    }
                   </div>
                 </td>
                 <td class="py-2 px-3 text-center whitespace-nowrap">
@@ -2975,14 +2980,16 @@
       const todayISO = window.AppConfig.utils.toISODateString(new Date());
 
       tbody.innerHTML = holidays.map((h) => {
-        const typeMeta = (window.AppConfig.HOLIDAY_TYPES && window.AppConfig.HOLIDAY_TYPES[h.type]) || {
-          label: h.type || 'Feriado',
-          shortLabel: h.type,
+        const holDate = h.holidayDate || h.holiday_date || h.date || '';
+        const holScope = h.scope || h.type || 'nacional';
+        const typeMeta = (window.AppConfig.HOLIDAY_TYPES && window.AppConfig.HOLIDAY_TYPES[holScope]) || {
+          label: holScope || 'Feriado',
+          shortLabel: holScope,
           badgeClass: 'bg-slate-100 text-slate-700 border-slate-300'
         };
-        const dateFormatted = window.AppConfig.utils.formatDate(h.date);
-        const dayOfWeek = window.AppConfig.utils.getDayOfWeekName(h.date);
-        const isToday = h.date === todayISO;
+        const dateFormatted = window.AppConfig.utils.formatDate(holDate);
+        const dayOfWeek = window.AppConfig.utils.getDayOfWeekName(holDate);
+        const isToday = holDate === todayISO;
 
         return `
           <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors ${isToday ? 'bg-amber-50/50 dark:bg-amber-950/20' : ''}" data-holiday-id="${h.id}">
@@ -3006,7 +3013,7 @@
             <td class="py-2.5 px-3 whitespace-nowrap text-right">
               <button
                 type="button"
-                class="btn-delete-holiday p-1 rounded hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600 transition-colors"
+                class="btn-delete-holiday p-1 rounded hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
                 data-holiday-id="${h.id}"
                 data-holiday-name="${h.name}"
                 title="Excluir Feriado"

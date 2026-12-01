@@ -25,9 +25,11 @@
       this.holidaysTable = 'holidays';
       this.fixedExpensesTable = 'fixed_expenses';
       this.recurringTable = 'fixed_expenses';
+      this.closedPeriodsTable = 'closed_periods';
       this.settingsTable = 'app_settings';
-      this._closedPeriodsCache = null;
+      this._closedPeriodsCache = {};
       this._fixedExpensesCache = [];
+      this._holidaysCache = [];
       this._portalExpensesCache = null;
       this._portalMetaCache = null;
       this._realtimeChannel = null;
@@ -734,7 +736,9 @@
     }
 
     // =========================================================================
-    // CONTROLE DE FECHAMENTO / REABERTURA DE PERÍODOS MENSAIS (YYYY-MM)
+    // CONTROLE DE FECHAMENTO / REABERTURA DE PERÍODOS MENSAIS (`public.closed_periods`)
+    // Colunas: period_key text ('YYYY-MM'), year int, month int, is_closed boolean,
+    //          closed_by uuid, closed_at timestamptz
     // =========================================================================
 
     /**
@@ -780,41 +784,69 @@
       return `${mName}/${yStr}`;
     }
 
-    _readLocalClosedPeriods() {
-      if (this._closedPeriodsCache && typeof this._closedPeriodsCache === 'object') {
-        return this._closedPeriodsCache;
-      }
-      try {
-        const raw = localStorage.getItem(this.closedPeriodsKey);
-        const parsed = raw ? JSON.parse(raw) : {};
-        this._closedPeriodsCache = parsed && typeof parsed === 'object' ? parsed : {};
-      } catch {
+    /**
+     * Retorna cópia síncrona do mapa de períodos fechados em memória
+     * @returns {Object}
+     */
+    getClosedPeriodsSync() {
+      if (!this._closedPeriodsCache || typeof this._closedPeriodsCache !== 'object') {
         this._closedPeriodsCache = {};
       }
+      return { ...this._closedPeriodsCache };
+    }
+
+    /**
+     * Atualiza diretamente o cache em memória de períodos fechados (para atualização otimista e rollback)
+     * @param {Object} map
+     */
+    setClosedPeriodsCache(map = {}) {
+      this._closedPeriodsCache = map && typeof map === 'object' ? { ...map } : {};
       return this._closedPeriodsCache;
     }
 
     /**
-     * Carrega o mapa de períodos fechados direto de `app_settings` no Supabase
-     * @returns {Promise<Object>}
+     * Busca todos os registros com `is_closed = true` da tabela `public.closed_periods` no Supabase
+     * @returns {Promise<Object>} Mapa indexado por `period_key` ('YYYY-MM')
      */
     async getClosedPeriods() {
-      const localFallback = this._readLocalClosedPeriods();
-      const remote = await this._getRemoteSetting('closed_periods');
+      const supabase = this._getSupabase();
 
-      if (remote.available) {
-        if (remote.value && typeof remote.value === 'object') {
-          this._closedPeriodsCache = remote.value;
-          try {
-            localStorage.setItem(this.closedPeriodsKey, JSON.stringify(remote.value));
-          } catch {}
-          return remote.value;
+      if (supabase) {
+        const { data, error } = await this._query((client) =>
+          client
+            .from(this.closedPeriodsTable)
+            .select('*')
+            .eq('is_closed', true)
+        );
+
+        if (error) {
+          console.error('[StorageService] Erro ao carregar public.closed_periods no Supabase:', error);
+          if (this._isMissingTableError(error)) {
+            throw new Error('Tabela "closed_periods" não encontrada no Supabase.');
+          }
+          throw new Error(error.message || 'Erro ao carregar períodos fechados do Supabase.');
         }
-        this._closedPeriodsCache = localFallback;
-        return localFallback;
+
+        const map = {};
+        (Array.isArray(data) ? data : []).forEach((row) => {
+          if (row && row.period_key && row.is_closed === true) {
+            map[row.period_key] = {
+              period_key: String(row.period_key),
+              year: Number(row.year),
+              month: Number(row.month),
+              is_closed: true,
+              closed: true,
+              closed_by: row.closed_by || null,
+              closed_at: row.closed_at || null
+            };
+          }
+        });
+
+        this._closedPeriodsCache = map;
+        return map;
       }
 
-      return localFallback;
+      return this.getClosedPeriodsSync();
     }
 
     /**
@@ -826,9 +858,9 @@
     isPeriodClosed(yearOrDateStr, monthIndex = null) {
       const key = this.getPeriodKey(yearOrDateStr, monthIndex);
       if (!key) return false;
-      const map = this._readLocalClosedPeriods();
+      const map = this._closedPeriodsCache || {};
       const entry = map[key];
-      return Boolean(entry === true || (entry && entry.closed === true));
+      return Boolean(entry === true || (entry && (entry.is_closed === true || entry.closed === true)));
     }
 
     /**
@@ -846,48 +878,89 @@
     }
 
     /**
-     * Fecha um período mensal (impede alterações até ser reaberto) e sincroniza com o Supabase
+     * Faz upsert na tabela `public.closed_periods` (onConflict: 'period_key') para fechar ou reabrir um mês.
+     * Restrito ao perfil Master.
+     * @param {number} year
+     * @param {number} monthIndex (0-11)
+     * @param {boolean} isClosed
+     * @returns {Promise<Object>}
+     */
+    async setPeriodClosed(year, monthIndex, isClosed) {
+      if (window.AuthService && window.AuthService.isLiveConfigured && !window.AuthService.isMaster()) {
+        throw new Error('Acesso restrito: apenas administradores Master podem fechar ou reabrir períodos mensais.');
+      }
+
+      const key = this.getPeriodKey(year, monthIndex);
+      if (!key) throw new Error('Período inválido para atualização.');
+
+      const y = Number(year);
+      const m = Number(monthIndex) + 1;
+      const userId = window.AuthService?.getCurrentUser?.()?.id || null;
+      const nowISO = new Date().toISOString();
+
+      const payload = {
+        period_key: key,
+        year: y,
+        month: m,
+        is_closed: Boolean(isClosed),
+        closed_by: userId,
+        closed_at: nowISO
+      };
+
+      const supabase = this._getSupabase();
+      let savedRow = payload;
+
+      if (supabase) {
+        const { data, error } = await this._query((client) =>
+          client
+            .from(this.closedPeriodsTable)
+            .upsert([payload], { onConflict: 'period_key' })
+            .select()
+            .single()
+        );
+
+        if (error) {
+          console.error('[StorageService] Erro ao atualizar public.closed_periods no Supabase:', error);
+          throw new Error(error.message || 'Erro ao atualizar status do período no Supabase.');
+        }
+
+        if (data) savedRow = data;
+      }
+
+      const nextMap = { ...(this._closedPeriodsCache || {}) };
+      if (savedRow.is_closed === true) {
+        nextMap[key] = {
+          period_key: key,
+          year: Number(savedRow.year),
+          month: Number(savedRow.month),
+          is_closed: true,
+          closed: true,
+          closed_by: savedRow.closed_by || null,
+          closed_at: savedRow.closed_at || nowISO
+        };
+      } else {
+        delete nextMap[key];
+      }
+      this._closedPeriodsCache = nextMap;
+      return savedRow;
+    }
+
+    /**
+     * Fecha um período mensal (impede alterações até ser reaberto) em `public.closed_periods`
      * @param {number} year
      * @param {number} monthIndex (0-11)
      */
     async closePeriod(year, monthIndex) {
-      const key = this.getPeriodKey(year, monthIndex);
-      if (!key) throw new Error('Período inválido para fechamento.');
-
-      const current = { ...(await this.getClosedPeriods()) };
-      const profile = window.AuthService?.getCurrentProfile?.();
-      current[key] = {
-        closed: true,
-        closedAt: new Date().toISOString(),
-        closedBy: profile?.nome || profile?.email || 'Usuário'
-      };
-
-      await this._saveRemoteSetting('closed_periods', current);
-      this._closedPeriodsCache = current;
-      try {
-        localStorage.setItem(this.closedPeriodsKey, JSON.stringify(current));
-      } catch {}
-      return current;
+      return this.setPeriodClosed(year, monthIndex, true);
     }
 
     /**
-     * Reabre um período mensal previamente fechado e sincroniza com o Supabase
+     * Reabre um período mensal previamente fechado em `public.closed_periods`
      * @param {number} year
      * @param {number} monthIndex (0-11)
      */
     async reopenPeriod(year, monthIndex) {
-      const key = this.getPeriodKey(year, monthIndex);
-      if (!key) throw new Error('Período inválido para reabertura.');
-
-      const current = { ...(await this.getClosedPeriods()) };
-      delete current[key];
-
-      await this._saveRemoteSetting('closed_periods', current);
-      this._closedPeriodsCache = current;
-      try {
-        localStorage.setItem(this.closedPeriodsKey, JSON.stringify(current));
-      } catch {}
-      return current;
+      return this.setPeriodClosed(year, monthIndex, false);
     }
 
     // =========================================================================
@@ -976,37 +1049,46 @@
     }
 
     // =========================================================================
-    // 2. GESTÃO DE FERIADOS (SINCRONIZADO COM `public.holidays` NO SUPABASE)
+    // 2. GESTÃO DE FERIADOS (`public.holidays` NO SUPABASE)
+    // Colunas: id uuid, holiday_date date (YYYY-MM-DD), name text, scope text
     // =========================================================================
 
     _mapRowToHoliday(row) {
       if (!row) return null;
+      const holidayDate = this._normalizeDateValue(row.holiday_date ?? row.holidayDate ?? row.date) || '';
+      const scope = String(row.scope ?? row.type ?? 'nacional').trim() || 'nacional';
       return {
         id: String(row.id),
-        date: this._normalizeDateValue(row.date) || '',
+        holiday_date: holidayDate,
+        holidayDate,
+        date: holidayDate,
         name: String(row.name || '').trim(),
-        type: row.type || 'nacional'
+        scope,
+        type: scope
       };
     }
 
     _mapHolidayToRow(hol) {
-      const nowISO = new Date().toISOString();
       return {
-        id: String(hol.id),
-        date: this._normalizeDateValue(hol.date),
+        holiday_date: this._normalizeDateValue(hol.holiday_date ?? hol.holidayDate ?? hol.date),
         name: String(hol.name || '').trim(),
-        type: hol.type || 'nacional',
-        updated_at: nowISO
+        scope: String(hol.scope ?? hol.type ?? 'nacional').trim() || 'nacional'
       };
     }
 
+    _sortHolidays(list = []) {
+      return [...list].sort((a, b) =>
+        String(a.holidayDate || a.date || '').localeCompare(String(b.holidayDate || b.date || ''))
+      );
+    }
+
     /**
-     * Retorna os feriados cadastrados (sincronizado com `public.holidays` no Supabase)
+     * Busca todos os feriados diretamente de `public.holidays` no Supabase, ordenados por `holiday_date`,
+     * atualizando o cache em memória usado pelo cálculo de dias úteis e vencimentos.
      * @param {number|string|null} year
      * @returns {Promise<Array<Object>>}
      */
     async getHolidays(year = null) {
-      let holidays = null;
       const supabase = this._getSupabase();
 
       if (supabase) {
@@ -1014,128 +1096,114 @@
           client
             .from(this.holidaysTable)
             .select('*')
-            .order('date', { ascending: true })
+            .order('holiday_date', { ascending: true })
         );
 
-        if (!error) {
-          if (Array.isArray(data) && data.length > 0) {
-            holidays = data.map((r) => this._mapRowToHoliday(r)).filter(Boolean);
-          } else {
-            // Tabela existe mas está vazia: semeia no Supabase com o cache local ou feriados padrão
-            const seedSource = this.getHolidaysSync();
-            const seedRows = (seedSource || []).map((h, idx) =>
-              this._mapHolidayToRow({
-                id: h.id || `hol_seed_${idx}_${h.date}`,
-                date: h.date,
-                name: h.name,
-                type: h.type || 'nacional'
-              })
-            );
-            if (seedRows.length > 0) {
-              const { error: seedErr } = await supabase
-                .from(this.holidaysTable)
-                .upsert(seedRows, { onConflict: 'id' });
-              if (!seedErr) {
-                holidays = seedRows.map((r) => this._mapRowToHoliday(r));
-              }
-            }
+        if (error) {
+          console.error('[StorageService] Erro ao carregar feriados de public.holidays:', error);
+          if (this._isMissingTableError(error)) {
+            throw new Error('Tabela "holidays" não encontrada no Supabase.');
           }
-        } else if (!this._isMissingTableError(error)) {
-          console.warn('[StorageService] Aviso ao carregar feriados do Supabase:', error.message);
+          throw new Error(error.message || 'Erro ao carregar feriados do Supabase.');
         }
+
+        const mapped = this._sortHolidays(
+          (Array.isArray(data) ? data : []).map((r) => this._mapRowToHoliday(r)).filter(Boolean)
+        );
+        this._holidaysCache = mapped;
+        if (window.AppConfig?.utils?.setHolidaysCache) {
+          window.AppConfig.utils.setHolidaysCache(mapped);
+        } else if (window.AppConfig) {
+          window.AppConfig._holidaysCache = mapped;
+        }
+
+        if (year !== null && year !== undefined && String(year) !== 'todos') {
+          const yStr = String(year);
+          return mapped.filter((h) => (h.holidayDate || h.date || '').startsWith(yStr));
+        }
+        return mapped;
       }
 
-      if (!Array.isArray(holidays)) {
-        try {
-          const raw = localStorage.getItem(this.holidaysKey);
-          holidays = raw ? JSON.parse(raw) : null;
-          if (!Array.isArray(holidays) || holidays.length === 0) {
-            holidays = [...(window.AppConfig.DEFAULT_HOLIDAYS || [])];
-          }
-        } catch {
-          holidays = [...(window.AppConfig.DEFAULT_HOLIDAYS || [])];
-        }
-      }
-
-      holidays.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
-      localStorage.setItem(this.holidaysKey, JSON.stringify(holidays));
-      window.AppConfig._holidaysCache = holidays;
-
+      const fallback = this._sortHolidays(this._holidaysCache || []);
       if (year !== null && year !== undefined && String(year) !== 'todos') {
         const yStr = String(year);
-        return holidays.filter((h) => h.date && h.date.startsWith(yStr));
+        return fallback.filter((h) => (h.holidayDate || h.date || '').startsWith(yStr));
       }
-
-      return holidays;
+      return fallback;
     }
 
     /**
-     * Leitura síncrona dos feriados cadastrados (usa espelho em cache sincronizado do Supabase)
+     * Leitura síncrona dos feriados em memória (carregados de `public.holidays` no Supabase)
      * @returns {Array<Object>}
      */
     getHolidaysSync() {
-      try {
-        const raw = localStorage.getItem(this.holidaysKey);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            return parsed;
-          }
-        }
-      } catch {
-        // Fallback
+      if (Array.isArray(this._holidaysCache)) {
+        return this._holidaysCache;
       }
-      return window.AppConfig.DEFAULT_HOLIDAYS || [];
+      return Array.isArray(window.AppConfig?._holidaysCache) ? window.AppConfig._holidaysCache : [];
     }
 
     /**
-     * Salva (cria ou atualiza) um feriado diretamente no Supabase e atualiza o cache local
+     * Insere ou atualiza (upsert com onConflict: 'holiday_date') um feriado em `public.holidays`
+     * usando `.select().single()` e atualiza o cache em memória imediatamente sem recarregar tudo.
      * @param {Object} holiday
      * @returns {Promise<Object>}
      */
     async saveHoliday(holiday) {
-      const saved = {
-        id: holiday.id || ('hol_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6)),
-        date: this._normalizeDateValue(holiday.date),
-        name: String(holiday.name || '').trim(),
-        type: holiday.type || 'nacional'
-      };
-
+      const rowPayload = this._mapHolidayToRow(holiday);
       const supabase = this._getSupabase();
+      let saved = null;
+
       if (supabase) {
-        const { error } = await this._query((client) =>
+        const { data, error } = await this._query((client) =>
           client
             .from(this.holidaysTable)
-            .upsert([this._mapHolidayToRow(saved)], { onConflict: 'id' })
+            .upsert([rowPayload], { onConflict: 'holiday_date' })
+            .select()
+            .single()
         );
 
-        if (error && !this._isMissingTableError(error)) {
-          console.error('[StorageService] Erro ao salvar feriado no Supabase:', error);
+        if (error) {
+          console.error('[StorageService] Erro ao salvar feriado em public.holidays:', error);
           throw new Error(error.message || 'Erro ao gravar feriado no Supabase.');
         }
+
+        saved = this._mapRowToHoliday(data);
+      } else {
+        saved = this._mapRowToHoliday({
+          ...rowPayload,
+          id: holiday.id || (window.crypto?.randomUUID ? window.crypto.randomUUID() : window.AppConfig.utils.generateId())
+        });
       }
 
-      const allHolidays = this.getHolidaysSync().slice();
-      const idx = allHolidays.findIndex((h) => h.id === saved.id);
+      const current = Array.isArray(this._holidaysCache) ? [...this._holidaysCache] : [];
+      const idx = current.findIndex(
+        (h) => String(h.id) === String(saved.id) || (h.holidayDate || h.date) === saved.holidayDate
+      );
       if (idx !== -1) {
-        allHolidays[idx] = saved;
+        current[idx] = saved;
       } else {
-        allHolidays.push(saved);
+        current.push(saved);
       }
-      allHolidays.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
-      localStorage.setItem(this.holidaysKey, JSON.stringify(allHolidays));
-      window.AppConfig._holidaysCache = allHolidays;
-      window.AppConfig.utils.reloadHolidays();
+      const sorted = this._sortHolidays(current);
+      this._holidaysCache = sorted;
+      if (window.AppConfig?.utils?.setHolidaysCache) {
+        window.AppConfig.utils.setHolidaysCache(sorted);
+      } else if (window.AppConfig) {
+        window.AppConfig._holidaysCache = sorted;
+      }
       return saved;
     }
 
     /**
-     * Remove um feriado pelo ID diretamente do Supabase e do cache local
+     * Exclui um feriado pelo ID diretamente da tabela `public.holidays` no Supabase
      * @param {string} id
      * @returns {Promise<boolean>}
      */
     async deleteHoliday(id) {
+      if (!id) return false;
       const supabase = this._getSupabase();
+
       if (supabase) {
         const { error } = await this._query((client) =>
           client
@@ -1144,87 +1212,93 @@
             .eq('id', id)
         );
 
-        if (error && !this._isMissingTableError(error)) {
-          console.error('[StorageService] Erro ao remover feriado no Supabase:', error);
+        if (error) {
+          console.error('[StorageService] Erro ao remover feriado de public.holidays:', error);
           throw new Error(error.message || 'Erro ao excluir feriado no Supabase.');
         }
       }
 
-      const filtered = this.getHolidaysSync().filter((h) => h.id !== id);
-      localStorage.setItem(this.holidaysKey, JSON.stringify(filtered));
-      window.AppConfig._holidaysCache = filtered;
-      window.AppConfig.utils.reloadHolidays();
+      const filtered = (this._holidaysCache || []).filter((h) => String(h.id) !== String(id));
+      this._holidaysCache = filtered;
+      if (window.AppConfig?.utils?.setHolidaysCache) {
+        window.AppConfig.utils.setHolidaysCache(filtered);
+      } else if (window.AppConfig) {
+        window.AppConfig._holidaysCache = filtered;
+      }
       return true;
     }
 
     /**
-     * Restaura os feriados padrão de São José dos Campos e do Brasil no Supabase e cache local
+     * Faz upsert da lista padrão de feriados de SJC/Brasil do ano selecionado (ou todos)
+     * diretamente na tabela `public.holidays` (onConflict: 'holiday_date') para todos os usuários.
      * @param {number|string|null} year
-     * @returns {Promise<Array<Object>>}
+     * @returns {Promise<Array<Object>>} Todos os feriados atualizados em memória
      */
     async resetDefaultHolidays(year = null) {
-      const defaults = (window.AppConfig.DEFAULT_HOLIDAYS || []).map((h, idx) => ({
-        id: h.id || `hol_def_${idx}_${h.date}`,
-        date: h.date,
-        name: h.name,
-        type: h.type || 'nacional'
-      }));
+      const allDefaults = (window.AppConfig.DEFAULT_HOLIDAYS || []).map((h) =>
+        this._mapHolidayToRow({
+          holiday_date: h.date,
+          name: h.name,
+          scope: h.type || 'nacional'
+        })
+      );
 
-      const supabase = this._getSupabase();
+      const isSpecificYear = Boolean(year && String(year) !== 'todos');
+      const yStr = isSpecificYear ? String(year) : '';
+      const targetRows = isSpecificYear
+        ? allDefaults.filter((r) => r.holiday_date && r.holiday_date.startsWith(yStr))
+        : allDefaults;
 
-      if (year && String(year) !== 'todos') {
-        const yStr = String(year);
-        const current = await this.getHolidays(null);
-        const others = current.filter((h) => !h.date.startsWith(yStr));
-        const defaultsForYear = defaults.filter((h) => h.date.startsWith(yStr));
-        const merged = [...others, ...defaultsForYear].sort((a, b) => a.date.localeCompare(b.date));
-
-        if (supabase) {
-          const { error: delErr } = await supabase
-            .from(this.holidaysTable)
-            .delete()
-            .gte('date', `${yStr}-01-01`)
-            .lte('date', `${yStr}-12-31`);
-          if (delErr && !this._isMissingTableError(delErr)) {
-            throw new Error(delErr.message || 'Erro ao restaurar feriados no Supabase.');
-          }
-          if (!delErr && defaultsForYear.length > 0) {
-            const { error: insErr } = await supabase
-              .from(this.holidaysTable)
-              .upsert(defaultsForYear.map((h) => this._mapHolidayToRow(h)), { onConflict: 'id' });
-            if (insErr && !this._isMissingTableError(insErr)) {
-              throw new Error(insErr.message || 'Erro ao inserir feriados padrão no Supabase.');
-            }
-          }
-        }
-
-        localStorage.setItem(this.holidaysKey, JSON.stringify(merged));
-        window.AppConfig._holidaysCache = merged;
-      } else {
-        if (supabase) {
-          const { error: delErr } = await supabase
-            .from(this.holidaysTable)
-            .delete()
-            .not('id', 'is', null);
-          if (delErr && !this._isMissingTableError(delErr)) {
-            throw new Error(delErr.message || 'Erro ao limpar feriados no Supabase.');
-          }
-          if (!delErr && defaults.length > 0) {
-            const { error: insErr } = await supabase
-              .from(this.holidaysTable)
-              .upsert(defaults.map((h) => this._mapHolidayToRow(h)), { onConflict: 'id' });
-            if (insErr && !this._isMissingTableError(insErr)) {
-              throw new Error(insErr.message || 'Erro ao restaurar feriados padrão no Supabase.');
-            }
-          }
-        }
-
-        localStorage.setItem(this.holidaysKey, JSON.stringify(defaults));
-        window.AppConfig._holidaysCache = defaults;
+      if (targetRows.length === 0) {
+        throw new Error(`Não há feriados padrão cadastrados para o ano ${yStr || 'selecionado'}.`);
       }
 
-      window.AppConfig.utils.reloadHolidays();
-      return this.getHolidays(year);
+      const supabase = this._getSupabase();
+      let upserted = [];
+
+      if (supabase) {
+        const { data, error } = await this._query((client) =>
+          client
+            .from(this.holidaysTable)
+            .upsert(targetRows, { onConflict: 'holiday_date' })
+            .select()
+        );
+
+        if (error) {
+          console.error('[StorageService] Erro ao restaurar feriados padrão em public.holidays:', error);
+          throw new Error(error.message || 'Erro ao restaurar feriados padrão no Supabase.');
+        }
+
+        upserted = (Array.isArray(data) ? data : []).map((r) => this._mapRowToHoliday(r)).filter(Boolean);
+      } else {
+        upserted = targetRows.map((r, idx) =>
+          this._mapRowToHoliday({
+            ...r,
+            id: `hol_def_${idx}_${r.holiday_date}`
+          })
+        );
+      }
+
+      // Mescla os registros retornados pelo upsert no cache em memória sem precisar de SELECT * completo
+      const mergedMap = new Map();
+      (this._holidaysCache || []).forEach((h) => {
+        const key = h.holidayDate || h.date || h.id;
+        if (key) mergedMap.set(key, h);
+      });
+      upserted.forEach((h) => {
+        const key = h.holidayDate || h.date || h.id;
+        if (key) mergedMap.set(key, h);
+      });
+
+      const merged = this._sortHolidays(Array.from(mergedMap.values()));
+      this._holidaysCache = merged;
+      if (window.AppConfig?.utils?.setHolidaysCache) {
+        window.AppConfig.utils.setHolidaysCache(merged);
+      } else if (window.AppConfig) {
+        window.AppConfig._holidaysCache = merged;
+      }
+
+      return merged;
     }
 
     /**
@@ -2044,7 +2118,7 @@
 
       this.unsubscribeRealtime();
 
-      const watchedTables = ['bills', 'profiles', 'categories', 'holidays', 'fixed_expenses', 'app_settings'];
+      const watchedTables = ['bills', 'profiles', 'categories', 'holidays', 'fixed_expenses', 'closed_periods', 'app_settings'];
       let channel = supabase.channel('contadiaria-db-sync');
 
       watchedTables.forEach((table) => {

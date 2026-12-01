@@ -325,15 +325,13 @@ WITH CHECK (public.is_active_user());
 -- 4. TABELA DE FERIADOS (public.holidays)
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS public.holidays (
-  id TEXT PRIMARY KEY,
-  date DATE NOT NULL,
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  holiday_date DATE NOT NULL UNIQUE,
   name TEXT NOT NULL,
-  type TEXT NOT NULL DEFAULT 'nacional',
-  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+  scope TEXT NOT NULL DEFAULT 'nacional'
 );
 
-CREATE INDEX IF NOT EXISTS idx_holidays_date ON public.holidays (date);
+CREATE INDEX IF NOT EXISTS idx_holidays_date ON public.holidays (holiday_date);
 ALTER TABLE public.holidays ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Usuarios ativos podem gerenciar feriados" ON public.holidays;
@@ -364,6 +362,32 @@ USING (public.is_active_user())
 WITH CHECK (public.is_active_user());
 
 -- =============================================================================
+-- 5B. TABELA DE FECHAMENTO DE PERÍODOS MENSAIS (public.closed_periods)
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS public.closed_periods (
+  period_key TEXT PRIMARY KEY,
+  year INTEGER NOT NULL,
+  month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
+  is_closed BOOLEAN NOT NULL DEFAULT true,
+  closed_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  closed_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+CREATE INDEX IF NOT EXISTS idx_closed_periods_is_closed ON public.closed_periods (is_closed);
+ALTER TABLE public.closed_periods ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Usuarios ativos podem visualizar periodos fechados" ON public.closed_periods;
+CREATE POLICY "Usuarios ativos podem visualizar periodos fechados"
+ON public.closed_periods FOR SELECT TO authenticated
+USING (public.is_active_user());
+
+DROP POLICY IF EXISTS "Apenas Master pode fechar ou reabrir periodos" ON public.closed_periods;
+CREATE POLICY "Apenas Master pode fechar ou reabrir periodos"
+ON public.closed_periods FOR ALL TO authenticated
+USING (public.is_master())
+WITH CHECK (public.is_master());
+
+-- =============================================================================
 -- 6. TABELA DE PARÂMETROS E CONFIGURAÇÕES GLOBAIS (public.app_settings)
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS public.app_settings (
@@ -389,6 +413,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.bills TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.categories TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.holidays TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.fixed_expenses TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.closed_periods TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.app_settings TO authenticated;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_master() TO authenticated;
@@ -404,7 +429,7 @@ DO $$
 DECLARE
   tbl TEXT;
 BEGIN
-  FOREACH tbl IN ARRAY ARRAY['bills', 'profiles', 'categories', 'holidays', 'fixed_expenses', 'app_settings']
+  FOREACH tbl IN ARRAY ARRAY['bills', 'profiles', 'categories', 'holidays', 'fixed_expenses', 'closed_periods', 'app_settings']
   LOOP
     BEGIN
       EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', tbl);
