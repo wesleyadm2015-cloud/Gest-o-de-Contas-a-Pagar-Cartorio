@@ -416,7 +416,13 @@
           throw new Error(error.message || 'Erro ao gravar despesa no Supabase.');
         }
 
-        return this._mapRowToBill(data);
+        const savedBill = this._mapRowToBill(data);
+        const cached = this._getStoredBills();
+        const idx = cached.findIndex((b) => String(b.id) === String(savedBill.id));
+        if (idx !== -1) cached[idx] = savedBill;
+        else cached.unshift(savedBill);
+        this._syncLocalCache(cached);
+        return savedBill;
       }
 
       // Fallback local caso SDK Supabase não esteja carregado
@@ -467,7 +473,13 @@
           throw new Error(error.message || 'Erro ao atualizar despesa no Supabase.');
         }
 
-        return this._mapRowToBill(data);
+        const savedBill = this._mapRowToBill(data);
+        const cached = this._getStoredBills();
+        const idx = cached.findIndex((b) => String(b.id) === String(savedBill.id));
+        if (idx !== -1) cached[idx] = savedBill;
+        else cached.unshift(savedBill);
+        this._syncLocalCache(cached);
+        return savedBill;
       }
 
       // Fallback local caso SDK Supabase não esteja carregado
@@ -515,6 +527,8 @@
           throw new Error(error.message || 'Erro ao excluir despesa no Supabase.');
         }
 
+        const remaining = this._getStoredBills().filter((b) => String(b.id) !== String(id));
+        this._syncLocalCache(remaining);
         return true;
       }
 
@@ -1371,16 +1385,19 @@
         if (data) {
           savedCat = this._mapRowToCategory(data);
         }
-
-        // Recarrega o mapa ordenado por name direto do Supabase
-        await this.getCategories();
-        return savedCat;
       }
 
-      const categories = { ...(window.AppConfig.CATEGORIES || {}) };
-      categories[catId] = savedCat;
-      window.AppConfig.CATEGORIES = categories;
-      localStorage.setItem(this.categoriesKey, JSON.stringify(categories));
+      // Atualiza o mapa em memória local (ordenado por name) sem precisar de um novo SELECT *
+      const merged = { ...(window.AppConfig.CATEGORIES || {}), [savedCat.id]: savedCat };
+      const sortedMap = {};
+      Object.values(merged)
+        .sort((a, b) => String(a.name || a.label || '').localeCompare(String(b.name || b.label || ''), 'pt-BR'))
+        .forEach((c) => {
+          sortedMap[c.id] = c;
+        });
+
+      window.AppConfig.CATEGORIES = sortedMap;
+      localStorage.setItem(this.categoriesKey, JSON.stringify(sortedMap));
       return savedCat;
     }
 
@@ -1462,10 +1479,7 @@
         }
       } catch {}
 
-      if (supabase) {
-        await this.getCategories();
-      }
-
+      // Atualiza apenas o estado em memória sem novo SELECT * no Supabase
       return true;
     }
 

@@ -18,6 +18,35 @@
     }
 
     /**
+     * Atualiza ou insere uma conta no array em memória sem precisar recarregar toda a tabela do banco
+     * @param {Array<Object>} bills
+     * @param {Object} savedBill
+     * @returns {Array<Object>}
+     */
+    upsertBillInList(bills = [], savedBill) {
+      if (!savedBill || !savedBill.id) return Array.isArray(bills) ? [...bills] : [];
+      const list = Array.isArray(bills) ? [...bills] : [];
+      const idx = list.findIndex((b) => String(b.id) === String(savedBill.id));
+      if (idx !== -1) {
+        list[idx] = { ...list[idx], ...savedBill };
+      } else {
+        list.unshift(savedBill);
+      }
+      return list;
+    }
+
+    /**
+     * Remove uma conta do array em memória pelo ID (para atualização otimista)
+     * @param {Array<Object>} bills
+     * @param {string} id
+     * @returns {Array<Object>}
+     */
+    removeBillFromList(bills = [], id) {
+      if (!id) return Array.isArray(bills) ? [...bills] : [];
+      return (Array.isArray(bills) ? bills : []).filter((b) => String(b.id) !== String(id));
+    }
+
+    /**
      * Calcula o status efetivo da conta com base na data de vencimento efetivo e pagamento
      * Considera feriados e fins de semana para não marcar como atrasadas contas cujo vencimento prorrogou
      * @param {Object} bill

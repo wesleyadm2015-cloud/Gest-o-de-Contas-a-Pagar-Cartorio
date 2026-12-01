@@ -132,11 +132,48 @@
     }
 
     /**
+     * Marca o instante de uma mutação feita por esta própria aba para evitar
+     * eco redundante (SELECT *) do Supabase Realtime nos próximos 1.5s
+     * @param {string} tableName
+     */
+    _markLocalMutation(tableName) {
+      if (!this._localMutationTimestamps) this._localMutationTimestamps = {};
+      this._localMutationTimestamps[tableName] = Date.now();
+    }
+
+    /**
+     * Atualiza/insere um registro no array em memória local e re-renderiza sem SELECT *
+     * @param {Object} savedBill
+     */
+    _upsertBillInState(savedBill) {
+      if (!savedBill || !savedBill.id) return;
+      this.allBills = window.BillService.upsertBillInList(this.allBills, savedBill);
+      this.applyFiltersAndRender();
+    }
+
+    /**
+     * Remove um registro do array em memória local e re-renderiza sem SELECT *
+     * @param {string} id
+     */
+    _removeBillFromState(id) {
+      if (!id) return;
+      this.allBills = window.BillService.removeBillFromList(this.allBills, id);
+      this.applyFiltersAndRender();
+    }
+
+    /**
      * Reage a atualizações em tempo real vindas do Supabase (outros usuários ou abas)
      * com debounce para evitar recargas redundantes
      * @param {string} tableName
      */
     _handleRealtimeUpdate(tableName) {
+      if (
+        this._localMutationTimestamps &&
+        this._localMutationTimestamps[tableName] &&
+        Date.now() - this._localMutationTimestamps[tableName] < 1500
+      ) {
+        return;
+      }
       if (!this._realtimeTimers) this._realtimeTimers = {};
       if (this._realtimeTimers[tableName]) {
         clearTimeout(this._realtimeTimers[tableName]);
@@ -1415,29 +1452,39 @@
         const id = document.getElementById('quick-nf-bill-id').value;
         const invoiceNumber = document.getElementById('quick-nf-input').value.trim();
         const documentNumber = document.getElementById('quick-doc-input').value.trim();
+        const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
 
+        window.UIManager.setButtonLoading(submitBtn, true, 'Salvando...');
         try {
-          await window.StorageService.update(id, { invoiceNumber, documentNumber });
+          this._markLocalMutation('bills');
+          const updatedBill = await window.StorageService.update(id, { invoiceNumber, documentNumber });
           window.UIManager.closeQuickNFModal();
+          this._upsertBillInState(updatedBill);
           window.UIManager.showToast('Nota Fiscal e Documento atualizados com sucesso!', 'success');
-          await this.loadData();
         } catch (err) {
           console.error('Falha ao atualizar NF/Doc:', err);
           window.UIManager.showToast(err?.message || 'Erro ao salvar Nota Fiscal/Doc.', 'error', 5500);
+        } finally {
+          window.UIManager.setButtonLoading(submitBtn, false);
         }
       });
 
-      document.getElementById('btn-clear-quick-nf')?.addEventListener('click', async () => {
+      document.getElementById('btn-clear-quick-nf')?.addEventListener('click', async (e) => {
         const id = document.getElementById('quick-nf-bill-id').value;
+        const clearBtn = e.currentTarget;
 
+        window.UIManager.setButtonLoading(clearBtn, true, 'Salvando...');
         try {
-          await window.StorageService.update(id, { invoiceNumber: '', documentNumber: '' });
+          this._markLocalMutation('bills');
+          const updatedBill = await window.StorageService.update(id, { invoiceNumber: '', documentNumber: '' });
           window.UIManager.closeQuickNFModal();
+          this._upsertBillInState(updatedBill);
           window.UIManager.showToast('Nota Fiscal e Documento removidos.', 'info');
-          await this.loadData();
         } catch (err) {
           console.error('Falha ao limpar NF/Doc:', err);
           window.UIManager.showToast(err?.message || 'Erro ao remover dados.', 'error', 5500);
+        } finally {
+          window.UIManager.setButtonLoading(clearBtn, false);
         }
       });
 
@@ -2684,19 +2731,25 @@
           .replace(/^_+|_+$/g, '');
         const catId = existingId || ('cat_' + (slug || Date.now().toString(36)));
 
+        const submitBtn = document.getElementById('btn-submit-category');
+        window.UIManager.setButtonLoading(submitBtn, true, 'Salvando...');
         try {
+          this._markLocalMutation('categories');
           await window.StorageService.saveCategory({ id: catId, name: label, label, icon, color });
           window.UIManager.showToast(isEditing ? `Categoria "${label}" atualizada no Supabase!` : `Categoria "${label}" adicionada no Supabase!`, 'success');
           
           window.UIManager.resetCategoryForm();
-          const categories = await window.StorageService.getCategories();
+          const categories = window.AppConfig.CATEGORIES || {};
           window.UIManager.populateSelectOptions();
           window.UIManager.renderExpenseCategories(categories, this.allBills);
-          await this.updateAdminSidebarBadges();
+          const catBadge = document.getElementById('sidebar-count-categories');
+          if (catBadge) catBadge.textContent = Object.keys(categories).length;
           this.applyFiltersAndRender();
         } catch (err) {
           console.error('Erro ao salvar categoria:', err);
           window.UIManager.showToast(err.message || 'Erro ao gravar categoria no Supabase.', 'error', 5500);
+        } finally {
+          window.UIManager.setButtonLoading(submitBtn, false);
         }
       });
 
@@ -2736,25 +2789,50 @@
             : `Deseja realmente excluir a categoria "${catLabel}"?`;
 
           if (confirm(confirmMsg)) {
+            // Atualização otimista imediata em memória (reverte automaticamente se o Supabase retornar erro)
+            const prevCategories = { ...(window.AppConfig.CATEGORIES || {}) };
+            const prevBills = this.allBills.map((b) => ({ ...b }));
+            const prevFilterCat = this.activeFilters.category;
+
+            const nextCategories = { ...prevCategories };
+            delete nextCategories[catId];
+            const remainingKeys = Object.keys(nextCategories);
+            const fallbackCat = remainingKeys.length > 0 ? remainingKeys[0] : 'geral';
+
+            window.AppConfig.CATEGORIES = nextCategories;
+            if (this.activeFilters.category === catId) {
+              this.activeFilters.category = 'todos';
+            }
+            this.allBills = this.allBills.map((b) =>
+              b.category === catId ? { ...b, category: fallbackCat } : b
+            );
+
+            window.UIManager.resetCategoryForm();
+            window.UIManager.populateSelectOptions();
+            window.UIManager.renderExpenseCategories(nextCategories, this.allBills);
+            const catBadge = document.getElementById('sidebar-count-categories');
+            if (catBadge) catBadge.textContent = Object.keys(nextCategories).length;
+            this.applyFiltersAndRender();
+
+            this._markLocalMutation('categories');
+            this._markLocalMutation('bills');
+
             try {
               const success = await window.StorageService.deleteCategory(catId);
-              if (success) {
-                window.UIManager.showToast(`Categoria "${catLabel}" removida do Supabase!`, 'success');
-                window.UIManager.resetCategoryForm();
-                if (this.activeFilters.category === catId) {
-                  this.activeFilters.category = 'todos';
-                }
-                const categories = await window.StorageService.getCategories();
-                window.UIManager.populateSelectOptions();
-                await this.loadData();
-                window.UIManager.renderExpenseCategories(categories, this.allBills);
-                await this.updateAdminSidebarBadges();
-              } else {
-                window.UIManager.showToast('Não foi possível remover a categoria selecionada.', 'error');
+              if (!success) {
+                throw new Error('Não foi possível remover a categoria selecionada.');
               }
+              window.UIManager.showToast(`Categoria "${catLabel}" removida do Supabase!`, 'success');
             } catch (err) {
-              console.error('Erro ao excluir categoria:', err);
-              window.UIManager.showToast(err.message || 'Erro ao remover categoria no Supabase.', 'error', 5500);
+              console.error('Erro ao excluir categoria (revertendo estado):', err);
+              window.AppConfig.CATEGORIES = prevCategories;
+              this.allBills = prevBills;
+              this.activeFilters.category = prevFilterCat;
+              window.UIManager.populateSelectOptions();
+              window.UIManager.renderExpenseCategories(prevCategories, this.allBills);
+              if (catBadge) catBadge.textContent = Object.keys(prevCategories).length;
+              this.applyFiltersAndRender();
+              window.UIManager.showToast(err.message || 'Erro ao remover categoria no Supabase. Alteração revertida.', 'error', 5500);
             }
           }
         }
@@ -3126,20 +3204,27 @@
         notes
       };
 
+      const submitBtn = document.getElementById('btn-submit-bill');
+      window.UIManager.setButtonLoading(submitBtn, true, 'Salvando...');
       try {
+        this._markLocalMutation('bills');
+        let savedBill;
         if (id) {
-          await window.StorageService.update(id, billData);
+          savedBill = await window.StorageService.update(id, billData);
           window.UIManager.showToast(`Despesa "${description}" atualizada com sucesso!`, 'success');
         } else {
-          await window.StorageService.create(billData);
+          savedBill = await window.StorageService.create(billData);
           window.UIManager.showToast(`Nova despesa "${description}" cadastrada!`, 'success');
         }
 
         window.UIManager.closeBillModal();
-        await this.loadData();
+        // Atualiza apenas o registro retornado por .select().single() no estado em memória (sem SELECT * completo)
+        this._upsertBillInState(savedBill);
       } catch (err) {
         console.error('Falha ao salvar conta:', err);
         window.UIManager.showToast(err?.message || 'Erro ao gravar os dados no Supabase.', 'error', 6000);
+      } finally {
+        window.UIManager.setButtonLoading(submitBtn, false);
       }
     }
 
@@ -3189,7 +3274,7 @@
     }
 
     /**
-     * Atualiza a data de pagamento diretamente pela coluna da tabela ou card
+     * Atualiza a data de pagamento diretamente pela coluna da tabela ou card (Atualização Otimista)
      * O usuário pode digitar livremente pelo teclado ou escolher no calendário
      * @param {string} id
      * @param {string|null} newDate
@@ -3202,32 +3287,32 @@
         return;
       }
 
+      const prevBill = { ...bill };
+      const patch = newDate
+        ? { status: 'pago', paymentDate: newDate }
+        : { status: 'pendente', paymentDate: null };
+
+      // Atualização otimista imediata na tela
+      this._upsertBillInState({ ...bill, ...patch });
+      this._markLocalMutation('bills');
+
       try {
+        const updatedBill = await window.StorageService.update(id, patch);
+        this.allBills = window.BillService.upsertBillInList(this.allBills, updatedBill);
         if (newDate) {
-          // Salva a data exata informada pelo usuário e garante status pago
-          await window.StorageService.update(id, {
-            status: 'pago',
-            paymentDate: newDate
-          });
           window.UIManager.showToast(`Data de pagamento de "${bill.description}" definida para ${window.AppConfig.utils.formatDate(newDate)}!`, 'success');
         } else {
-          await window.StorageService.update(id, {
-            status: 'pendente',
-            paymentDate: null
-          });
           window.UIManager.showToast(`Data de pagamento de "${bill.description}" removida (marcada como Aguardando Pagamento).`, 'info');
         }
-
-        await this.loadData();
       } catch (err) {
-        console.error('Falha ao atualizar data de pagamento:', err);
-        window.UIManager.showToast(err?.message || 'Erro ao atualizar data de pagamento.', 'error', 5500);
-        this.applyFiltersAndRender();
+        console.error('Falha ao atualizar data de pagamento (revertendo):', err);
+        this._upsertBillInState(prevBill);
+        window.UIManager.showToast(err?.message || 'Erro ao atualizar data de pagamento. Alteração revertida.', 'error', 5500);
       }
     }
 
     /**
-     * Altera o status da conta diretamente via dropdown ("Pago" vs "Aguardando Pagamento")
+     * Altera o status da conta diretamente via dropdown ("Pago" vs "Aguardando Pagamento") - Atualização Otimista
      * Ao colocar pago, sempre preenche automaticamente com a data atual (hoje)
      * @param {string} id
      * @param {'pago' | 'pendente'} newStatus
@@ -3240,33 +3325,34 @@
         return;
       }
 
+      const prevBill = { ...bill };
+      const today = window.AppConfig.utils.toISODateString();
+      const patch =
+        newStatus === 'pago'
+          ? { status: 'pago', paymentDate: today }
+          : { status: 'pendente', paymentDate: null };
+
+      // Atualização otimista imediata na tela
+      this._upsertBillInState({ ...bill, ...patch });
+      this._markLocalMutation('bills');
+
       try {
+        const updatedBill = await window.StorageService.update(id, patch);
+        this.allBills = window.BillService.upsertBillInList(this.allBills, updatedBill);
         if (newStatus === 'pago') {
-          // Quando colocar pago, sempre preenche com a data atual (hoje)
-          const today = window.AppConfig.utils.toISODateString();
-          await window.StorageService.update(id, {
-            status: 'pago',
-            paymentDate: today
-          });
           window.UIManager.showToast(`Despesa "${bill.description}" marcada como PAGA com a data de hoje (${window.AppConfig.utils.formatDate(today)})!`, 'success');
         } else {
-          await window.StorageService.update(id, {
-            status: 'pendente',
-            paymentDate: null
-          });
           window.UIManager.showToast(`Despesa "${bill.description}" marcada como AGUARDANDO PAGAMENTO.`, 'info');
         }
-
-        await this.loadData();
       } catch (err) {
-        console.error('Falha ao atualizar status da conta:', err);
-        window.UIManager.showToast(err?.message || 'Erro ao atualizar status.', 'error', 5500);
-        this.applyFiltersAndRender();
+        console.error('Falha ao atualizar status da conta (revertendo):', err);
+        this._upsertBillInState(prevBill);
+        window.UIManager.showToast(err?.message || 'Erro ao atualizar status. Alteração revertida.', 'error', 5500);
       }
     }
 
     /**
-     * Altera o Local da conta diretamente via dropdown ("LD", "REC" ou "SE")
+     * Altera o Local da conta diretamente via dropdown ("LD", "REC" ou "SE") - Atualização Otimista
      * @param {string} id
      * @param {'LD' | 'REC' | 'SE'} newLocation
      */
@@ -3278,19 +3364,23 @@
         return;
       }
 
+      const prevBill = { ...bill };
+      this._upsertBillInState({ ...bill, location: newLocation });
+      this._markLocalMutation('bills');
+
       try {
-        await window.StorageService.update(id, { location: newLocation });
+        const updatedBill = await window.StorageService.update(id, { location: newLocation });
+        this.allBills = window.BillService.upsertBillInList(this.allBills, updatedBill);
         window.UIManager.showToast(`Local de "${bill.description}" definido para ${newLocation}!`, 'success');
-        await this.loadData();
       } catch (err) {
-        console.error('Falha ao atualizar local da conta:', err);
-        window.UIManager.showToast(err?.message || 'Erro ao atualizar local da conta.', 'error', 5500);
-        this.applyFiltersAndRender();
+        console.error('Falha ao atualizar local da conta (revertendo):', err);
+        this._upsertBillInState(prevBill);
+        window.UIManager.showToast(err?.message || 'Erro ao atualizar local da conta. Alteração revertida.', 'error', 5500);
       }
     }
 
     /**
-     * Altera o Tipo F/V da conta diretamente via seletor (F = Fixa, V = Variável)
+     * Altera o Tipo F/V da conta diretamente via seletor (F = Fixa, V = Variável) - Atualização Otimista
      * @param {string} id
      * @param {'fixa' | 'variavel'} newType
      */
@@ -3302,20 +3392,24 @@
         return;
       }
 
+      const prevBill = { ...bill };
+      this._upsertBillInState({ ...bill, expenseType: newType });
+      this._markLocalMutation('bills');
+
       try {
-        await window.StorageService.update(id, { expenseType: newType });
+        const updatedBill = await window.StorageService.update(id, { expenseType: newType });
+        this.allBills = window.BillService.upsertBillInList(this.allBills, updatedBill);
         const label = newType === 'fixa' ? 'Fixa (F)' : 'Variável (V)';
         window.UIManager.showToast(`Despesa "${bill.description}" classificada como ${label}!`, 'success');
-        await this.loadData();
       } catch (err) {
-        console.error('Falha ao atualizar tipo F/V da conta:', err);
-        window.UIManager.showToast(err?.message || 'Erro ao atualizar classificação da conta.', 'error', 5500);
-        this.applyFiltersAndRender();
+        console.error('Falha ao atualizar tipo F/V da conta (revertendo):', err);
+        this._upsertBillInState(prevBill);
+        window.UIManager.showToast(err?.message || 'Erro ao atualizar classificação da conta. Alteração revertida.', 'error', 5500);
       }
     }
 
     /**
-     * 1-Clique Toggle para Marcar como Pago / Pendente
+     * 1-Clique Toggle para Marcar como Pago / Pendente (Atualização Otimista)
      * @param {string} id
      */
     async handleQuickPayToggle(id) {
@@ -3323,36 +3417,38 @@
       if (!bill) return;
       if (this._isBillPeriodLocked(bill, 'alterar o pagamento')) return;
 
+      const prevBill = { ...bill };
       const isCurrentlyPaid = bill.effectiveStatus === 'pago' || bill.status === 'pago';
       const newStatus = isCurrentlyPaid ? 'pendente' : 'pago';
       const newPaymentDate = isCurrentlyPaid ? null : window.AppConfig.utils.toISODateString();
+      const patch = { status: newStatus, paymentDate: newPaymentDate };
+
+      // Atualização otimista imediata na interface
+      this._upsertBillInState({ ...bill, ...patch });
+      this._markLocalMutation('bills');
 
       try {
-        await window.StorageService.update(id, {
-          status: newStatus,
-          paymentDate: newPaymentDate
-        });
+        const updatedBill = await window.StorageService.update(id, patch);
+        this.allBills = window.BillService.upsertBillInList(this.allBills, updatedBill);
 
         if (isCurrentlyPaid) {
           window.UIManager.showToast(`Conta "${bill.description}" marcada como AGUARDANDO PAGAMENTO.`, 'info');
         } else {
           window.UIManager.showToast(`Conta "${bill.description}" quitada com sucesso!`, 'success');
         }
-
-        await this.loadData();
       } catch (err) {
-        console.error('Falha ao alternar pagamento:', err);
-        window.UIManager.showToast(err?.message || 'Erro ao atualizar status da conta.', 'error', 5500);
+        console.error('Falha ao alternar pagamento (revertendo):', err);
+        this._upsertBillInState(prevBill);
+        window.UIManager.showToast(err?.message || 'Erro ao atualizar status da conta. Alteração revertida.', 'error', 5500);
       }
     }
 
     /**
-     * Abre modal de edição para uma conta existente
-     * Enriquece os dados especificamente para o mês de referência selecionado
+     * Abre modal de edição para uma conta existente (usa estado em memória instantâneo)
      * @param {string} id
      */
     async handleEditBill(id) {
-      const rawBill = await window.StorageService.getById(id);
+      const rawBill = this.allBills.find((b) => String(b.id) === String(id)) || (await window.StorageService.getById(id));
       if (!rawBill) return;
       if (this._isBillPeriodLocked(rawBill, 'editar despesas')) return;
 
@@ -3363,11 +3459,11 @@
     }
 
     /**
-     * Solicita confirmação de exclusão
+     * Solicita confirmação de exclusão (usa estado em memória instantâneo)
      * @param {string} id
      */
     async handlePromptDelete(id) {
-      const bill = await window.StorageService.getById(id);
+      const bill = this.allBills.find((b) => String(b.id) === String(id)) || (await window.StorageService.getById(id));
       if (bill) {
         if (this._isBillPeriodLocked(bill, 'excluir despesas')) return;
         window.UIManager.openDeleteModal(bill);
@@ -3375,7 +3471,7 @@
     }
 
     /**
-     * Confirmação efetiva da exclusão completa
+     * Confirmação efetiva da exclusão completa (Atualização Otimista + Feedback no botão)
      */
     async handleDeleteConfirm() {
       const bill = window.UIManager.currentBillToDelete;
@@ -3385,14 +3481,25 @@
         return;
       }
 
+      const confirmBtn = document.getElementById('btn-confirm-delete');
+      const prevBills = [...this.allBills];
+
+      window.UIManager.setButtonLoading(confirmBtn, true, 'Excluindo...');
+      // Atualização otimista imediata na interface
+      this._removeBillFromState(bill.id);
+      window.UIManager.closeDeleteModal();
+      this._markLocalMutation('bills');
+
       try {
         await window.StorageService.delete(bill.id);
-        window.UIManager.closeDeleteModal();
         window.UIManager.showToast(`Conta "${bill.description}" removida com sucesso.`, 'info');
-        await this.loadData();
       } catch (err) {
-        console.error('Falha ao excluir conta:', err);
-        window.UIManager.showToast(err?.message || 'Erro ao excluir conta.', 'error', 5500);
+        console.error('Falha ao excluir conta (revertendo):', err);
+        this.allBills = prevBills;
+        this.applyFiltersAndRender();
+        window.UIManager.showToast(err?.message || 'Erro ao excluir conta no Supabase. Alteração revertida.', 'error', 5500);
+      } finally {
+        window.UIManager.setButtonLoading(confirmBtn, false);
       }
     }
 

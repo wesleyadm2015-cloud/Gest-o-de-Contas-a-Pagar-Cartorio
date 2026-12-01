@@ -18,6 +18,40 @@
     }
 
     /**
+     * Ativa/desativa estado de carregamento em botões de salvar/excluir com spinner discreto
+     * Previne cliques duplos e oferece feedback visual imediato ao usuário
+     * @param {HTMLElement|null} btn
+     * @param {boolean} isLoading
+     * @param {string} [loadingText='Salvando...']
+     */
+    setButtonLoading(btn, isLoading, loadingText = 'Salvando...') {
+      if (!btn) return;
+      if (isLoading) {
+        if (!btn.dataset.origHtml) {
+          btn.dataset.origHtml = btn.innerHTML;
+        }
+        btn.disabled = true;
+        btn.classList.add('opacity-75', 'cursor-wait');
+        const spinnerSvg =
+          '<svg class="animate-spin w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+          '<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>' +
+          '<path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>' +
+          '</svg>';
+        btn.innerHTML = loadingText
+          ? `<span class="inline-flex items-center justify-center gap-1.5">${spinnerSvg}<span>${loadingText}</span></span>`
+          : spinnerSvg;
+      } else {
+        btn.disabled = false;
+        btn.classList.remove('opacity-75', 'cursor-wait');
+        if (btn.dataset.origHtml) {
+          btn.innerHTML = btn.dataset.origHtml;
+          delete btn.dataset.origHtml;
+          if (window.lucide) window.lucide.createIcons();
+        }
+      }
+    }
+
+    /**
      * Sistema de Notificações Toast Flutuantes
      * @param {string} message
      * @param {'success'|'error'|'warning'|'info'} type
