@@ -182,6 +182,13 @@
         badgeClass: 'bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-950/70 dark:text-sky-300 dark:border-sky-800',
         icon: 'user'
       },
+      operator: {
+        id: 'operator',
+        label: 'Operador',
+        shortLabel: 'Operador',
+        badgeClass: 'bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-950/70 dark:text-sky-300 dark:border-sky-800',
+        icon: 'user'
+      },
       // Aliases para compatibilidade legada
       admin: {
         id: 'master',

@@ -1,24 +1,28 @@
 -- =============================================================================
 -- SISTEMA DE GESTÃO DE PAGAMENTO DE CONTAS - 2º OFICIAL DE IMÓVEIS SJC
--- SCRIPT SQL DE CONFIGURAÇÃO DE AUTENTICAÇÃO E PERFIS (SUPABASE POSTGRES)
+-- SCRIPT SQL COMPLETO: PERFIS (master/operator), RLS E TABELA BILLS (SUPABASE)
 -- =============================================================================
 
--- 1. Criação da Tabela public.profiles vinculada a auth.users(id)
+-- =============================================================================
+-- 1. TABELA DE PERFIS (public.profiles)
+-- =============================================================================
 CREATE TABLE IF NOT EXISTS public.profiles (
   id UUID REFERENCES auth.users(id) ON DELETE CASCADE PRIMARY KEY,
   nome TEXT NOT NULL,
   email TEXT NOT NULL UNIQUE,
-  role TEXT NOT NULL DEFAULT 'operador' CHECK (role IN ('master', 'operador')),
+  role TEXT NOT NULL DEFAULT 'operator' CHECK (role IN ('master', 'operator', 'operador')),
   ativo BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
 
--- 2. Habilitação obrigatória de Row Level Security (RLS)
+-- Caso a tabela profiles já exista com constraint anterior, atualiza para aceitar 'master', 'operator' e 'operador'
+ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_role_check;
+ALTER TABLE public.profiles ADD CONSTRAINT profiles_role_check CHECK (role IN ('master', 'operator', 'operador'));
+
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 
--- 3. Função Auxiliar de Verificação de Papel Master (SECURITY DEFINER)
--- Evita loop recursivo nas políticas de RLS ao consultar public.profiles
+-- Função auxiliar: verifica se o usuário autenticado é Master ativo
 CREATE OR REPLACE FUNCTION public.is_master()
 RETURNS BOOLEAN
 LANGUAGE sql
@@ -34,69 +38,66 @@ AS $$
   );
 $$;
 
--- 4. Políticas de Segurança (Row Level Security - RLS)
+-- Função auxiliar: verifica se o usuário autenticado possui conta ativa (Master ou Operator)
+CREATE OR REPLACE FUNCTION public.is_active_user()
+RETURNS BOOLEAN
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+STABLE
+AS $$
+  SELECT COALESCE(
+    (SELECT ativo FROM public.profiles WHERE id = auth.uid()),
+    true
+  );
+$$;
 
--- Política SELECT (Leitura): Usuário autenticado lê o próprio perfil; Master lê todos
+-- Políticas de RLS para public.profiles
 DROP POLICY IF EXISTS "Permitir leitura do proprio perfil ou Master" ON public.profiles;
 CREATE POLICY "Permitir leitura do proprio perfil ou Master"
-ON public.profiles
-FOR SELECT
-TO authenticated
-USING (
-  auth.uid() = id
-  OR public.is_master()
-);
+ON public.profiles FOR SELECT TO authenticated
+USING (auth.uid() = id OR public.is_master());
 
--- Política INSERT (Inserção): Próprio usuário durante cadastro ou Master criando novo acesso
 DROP POLICY IF EXISTS "Permitir insercao pelo proprio usuario ou Master" ON public.profiles;
 CREATE POLICY "Permitir insercao pelo proprio usuario ou Master"
-ON public.profiles
-FOR INSERT
-TO authenticated
-WITH CHECK (
-  auth.uid() = id
-  OR public.is_master()
-);
+ON public.profiles FOR INSERT TO authenticated
+WITH CHECK (auth.uid() = id OR public.is_master());
 
--- Política UPDATE (Atualização): Master pode atualizar tudo; Operador pode alterar apenas seu próprio nome
 DROP POLICY IF EXISTS "Permitir atualizacao pelo Master ou proprio usuario" ON public.profiles;
 CREATE POLICY "Permitir atualizacao pelo Master ou proprio usuario"
-ON public.profiles
-FOR UPDATE
-TO authenticated
-USING (
-  auth.uid() = id
-  OR public.is_master()
-)
+ON public.profiles FOR UPDATE TO authenticated
+USING (auth.uid() = id OR public.is_master())
 WITH CHECK (
   public.is_master()
   OR (auth.uid() = id AND role = (SELECT role FROM public.profiles WHERE id = auth.uid()))
 );
 
--- Política DELETE (Exclusão): Somente o Master pode remover registros
 DROP POLICY IF EXISTS "Apenas Master pode excluir perfis" ON public.profiles;
 CREATE POLICY "Apenas Master pode excluir perfis"
-ON public.profiles
-FOR DELETE
-TO authenticated
-USING (
-  public.is_master()
-);
+ON public.profiles FOR DELETE TO authenticated
+USING (public.is_master());
 
--- 5. Trigger Automática para sincronizar auth.users com public.profiles
+-- Trigger automática para criar perfil ao cadastrar usuário em auth.users
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
+DECLARE
+  v_role TEXT;
 BEGIN
+  v_role := COALESCE(NEW.raw_user_meta_data->>'role', 'operator');
+  IF v_role NOT IN ('master', 'operator', 'operador') THEN
+    v_role := 'operator';
+  END IF;
+
   INSERT INTO public.profiles (id, nome, email, role, ativo)
   VALUES (
     NEW.id,
     COALESCE(NEW.raw_user_meta_data->>'nome', split_part(NEW.email, '@', 1)),
     NEW.email,
-    COALESCE(NEW.raw_user_meta_data->>'role', 'operador'),
+    v_role,
     true
   )
   ON CONFLICT (id) DO UPDATE
@@ -114,9 +115,63 @@ CREATE TRIGGER on_auth_user_created
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
 -- =============================================================================
--- COMANDO PARA PROMOVER O SEU E-MAIL PRINCIPAL A 'MASTER' (PRIMEIRO ACESSO):
+-- 2. TABELA DE CONTAS A PAGAR (public.bills)
 -- =============================================================================
--- Substitua 'seu_email@2oficialsjc.com.br' pelo seu e-mail cadastrado:
+CREATE TABLE IF NOT EXISTS public.bills (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  description TEXT NOT NULL,
+  location TEXT NOT NULL DEFAULT 'LD' CHECK (location IN ('LD', 'REC', 'SE')),
+  expense_type TEXT NOT NULL DEFAULT 'variavel' CHECK (expense_type IN ('fixa', 'variavel')),
+  due_day INTEGER,
+  due_date DATE NOT NULL,
+  invoice_number TEXT NOT NULL DEFAULT '',
+  document_number TEXT NOT NULL DEFAULT '',
+  amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  category TEXT NOT NULL DEFAULT 'outros',
+  status TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente', 'pago', 'atrasado')),
+  payment_method TEXT NOT NULL DEFAULT 'pix',
+  invoice_status TEXT NOT NULL DEFAULT 'aguardando',
+  notes TEXT NOT NULL DEFAULT '',
+  payment_date DATE,
+  created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL DEFAULT auth.uid(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+-- Índices para performance em filtros e relatórios
+CREATE INDEX IF NOT EXISTS idx_bills_due_date ON public.bills (due_date);
+CREATE INDEX IF NOT EXISTS idx_bills_status ON public.bills (status);
+CREATE INDEX IF NOT EXISTS idx_bills_location ON public.bills (location);
+CREATE INDEX IF NOT EXISTS idx_bills_category ON public.bills (category);
+
+-- Habilita Row Level Security (RLS) na tabela bills
+ALTER TABLE public.bills ENABLE ROW LEVEL SECURITY;
+
+-- Políticas de RLS para public.bills (Master e Operator ativos podem ler, criar, editar e excluir)
+DROP POLICY IF EXISTS "Usuarios ativos podem visualizar contas" ON public.bills;
+CREATE POLICY "Usuarios ativos podem visualizar contas"
+ON public.bills FOR SELECT TO authenticated
+USING (public.is_active_user());
+
+DROP POLICY IF EXISTS "Usuarios ativos podem cadastrar contas" ON public.bills;
+CREATE POLICY "Usuarios ativos podem cadastrar contas"
+ON public.bills FOR INSERT TO authenticated
+WITH CHECK (public.is_active_user());
+
+DROP POLICY IF EXISTS "Usuarios ativos podem atualizar contas" ON public.bills;
+CREATE POLICY "Usuarios ativos podem atualizar contas"
+ON public.bills FOR UPDATE TO authenticated
+USING (public.is_active_user())
+WITH CHECK (public.is_active_user());
+
+DROP POLICY IF EXISTS "Usuarios ativos podem excluir contas" ON public.bills;
+CREATE POLICY "Usuarios ativos podem excluir contas"
+ON public.bills FOR DELETE TO authenticated
+USING (public.is_active_user());
+
+-- =============================================================================
+-- 3. PROMOVER SEU E-MAIL PRINCIPAL A 'MASTER' (EXECUTE COM SEU E-MAIL)
+-- =============================================================================
 /*
 UPDATE public.profiles
 SET role = 'master', ativo = true

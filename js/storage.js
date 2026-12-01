@@ -1,19 +1,7 @@
 /**
  * Sistema de Gerenciamento de Pagamento de Contas Diário
  * Camada de Acesso a Dados (Storage Service / Repository Pattern)
- * 
- * NOTA DE ARQUITETURA PARA MIGRAÇÃO:
- * Esta camada foi implementada com métodos assíncronos baseados em Promises.
- * Para substituir o LocalStorage pelo Supabase, Firebase ou uma API REST (Node/Python/Go),
- * basta trocar o corpo dos métodos abaixo pela respectiva chamada de rede,
- * sem necessidade de alterar nenhuma linha da camada de UI ou regras de negócio!
- * 
- * Exemplo com Supabase:
- *   async getAll() {
- *     const { data, error } = await supabase.from('bills').select('*').order('due_date', { ascending: true });
- *     if (error) throw error;
- *     return data;
- *   }
+ * Integrado diretamente à tabela `bills` do Supabase (PostgreSQL)
  */
 
 (function (window) {
@@ -29,27 +17,177 @@
       this.holidayParamsKey = 'contadiaria_holiday_params_v1';
       this.budgetKey = 'contadiaria_budget_settings_v1';
       this.recurringKey = 'contadiaria_recurring_expenses_v1';
+      this.billsTable = 'bills';
       this._init();
     }
 
     /**
-     * Inicializa o armazenamento garantindo que todas as contas anteriores sejam removidas
+     * Retorna o cliente Supabase configurado em js/supabaseConfig.js
+     * @private
+     */
+    _getSupabase() {
+      const client = window.supabaseClient || (window.SUPABASE_CONFIG && window.SUPABASE_CONFIG.getClient());
+      if (window.SUPABASE_CONFIG && window.SUPABASE_CONFIG.isConfigured() && client) {
+        return client;
+      }
+      return null;
+    }
+
+    /**
+     * Normaliza datas ISO (YYYY-MM-DD) vindas do PostgreSQL
+     * @private
+     */
+    _normalizeDateValue(val) {
+      if (!val) return null;
+      const str = String(val).trim();
+      if (!str) return null;
+      return str.length >= 10 ? str.substring(0, 10) : str;
+    }
+
+    /**
+     * Converte uma linha da tabela `bills` do Supabase (snake_case) para o modelo da aplicação (camelCase)
+     * @private
+     * @param {Object} row
+     * @returns {Object}
+     */
+    _mapRowToBill(row) {
+      if (!row) return null;
+      const dueDate = this._normalizeDateValue(row.due_date ?? row.dueDate) || '';
+      const paymentDate = this._normalizeDateValue(row.payment_date ?? row.paymentDate);
+      const rawLocation = row.location || 'LD';
+      const location = rawLocation === 'CG' ? 'LD' : (['LD', 'REC', 'SE'].includes(rawLocation) ? rawLocation : 'LD');
+      const rawExpenseType = row.expense_type ?? row.expenseType;
+      const expenseType = ['fixa', 'variavel'].includes(rawExpenseType)
+        ? rawExpenseType
+        : (row.category === 'fixas' ? 'fixa' : 'variavel');
+      const dueDay = Number(row.due_day ?? row.dueDay) || (dueDate && dueDate.includes('-') ? parseInt(dueDate.split('-')[2], 10) : 1);
+      const invoiceNumber = String(row.invoice_number ?? row.invoiceNumber ?? '').trim();
+      const documentNumber = String(row.document_number ?? row.documentNumber ?? '').trim();
+      const status = row.status || 'pendente';
+
+      return {
+        id: String(row.id),
+        description: String(row.description || '').trim(),
+        location,
+        expenseType,
+        dueDay,
+        dueDate,
+        invoiceNumber,
+        documentNumber,
+        amount: Number(row.amount) || 0,
+        category: row.category || 'outros',
+        status,
+        paymentMethod: row.payment_method ?? row.paymentMethod ?? 'pix',
+        invoiceStatus: row.invoice_status ?? row.invoiceStatus ?? ((invoiceNumber || documentNumber) ? 'recebida' : 'aguardando'),
+        notes: String(row.notes || '').trim(),
+        paymentDate: status === 'pago' ? paymentDate : null,
+        createdAt: row.created_at ?? row.createdAt ?? new Date().toISOString(),
+        updatedAt: row.updated_at ?? row.updatedAt ?? new Date().toISOString()
+      };
+    }
+
+    /**
+     * Converte um objeto bill da aplicação (camelCase) para payload da tabela `bills` no Supabase (snake_case)
+     * @private
+     * @param {Object} billData
+     * @param {boolean} isPartial
+     * @returns {Object}
+     */
+    _mapBillToRow(billData, isPartial = false) {
+      const nowISO = new Date().toISOString();
+
+      if (!isPartial) {
+        const dueDate = this._normalizeDateValue(billData.dueDate);
+        const dueDay =
+          Number(billData.dueDay) ||
+          (dueDate && dueDate.includes('-') ? parseInt(dueDate.split('-')[2], 10) : 1);
+        const isFixed = ['fixa', 'variavel'].includes(billData.expenseType)
+          ? billData.expenseType === 'fixa'
+          : (billData.category === 'fixas');
+        const finalStatus = billData.status || 'pendente';
+        const finalPaymentDate =
+          finalStatus === 'pago'
+            ? (this._normalizeDateValue(billData.paymentDate) || window.AppConfig.utils.toISODateString())
+            : null;
+        const invoiceNumber = String(billData.invoiceNumber || '').trim();
+        const documentNumber = String(billData.documentNumber || '').trim();
+
+        return {
+          description: String(billData.description || '').trim(),
+          location: ['LD', 'REC', 'SE'].includes(billData.location) ? billData.location : 'LD',
+          expense_type: isFixed ? 'fixa' : 'variavel',
+          due_day: dueDay,
+          due_date: dueDate,
+          invoice_number: invoiceNumber,
+          document_number: documentNumber,
+          amount: Number(billData.amount) || 0,
+          category: billData.category || 'outros',
+          status: finalStatus,
+          payment_method: billData.paymentMethod || 'pix',
+          invoice_status: billData.invoiceStatus || ((invoiceNumber || documentNumber) ? 'recebida' : 'aguardando'),
+          notes: String(billData.notes || '').trim(),
+          payment_date: finalPaymentDate,
+          created_at: nowISO,
+          updated_at: nowISO
+        };
+      }
+
+      // Atualização parcial (somente os campos modificados)
+      const payload = { updated_at: nowISO };
+
+      if (billData.description !== undefined) payload.description = String(billData.description || '').trim();
+      if (billData.location !== undefined) {
+        payload.location = billData.location === 'CG' ? 'LD' : (['LD', 'REC', 'SE'].includes(billData.location) ? billData.location : 'LD');
+      }
+      if (billData.expenseType !== undefined) {
+        payload.expense_type = billData.expenseType === 'fixa' ? 'fixa' : 'variavel';
+      }
+      if (billData.dueDate !== undefined) {
+        const cleanDue = this._normalizeDateValue(billData.dueDate);
+        payload.due_date = cleanDue;
+        if (cleanDue && cleanDue.includes('-')) {
+          payload.due_day = parseInt(cleanDue.split('-')[2], 10) || 1;
+        }
+      }
+      if (billData.dueDay !== undefined) payload.due_day = Number(billData.dueDay) || 1;
+      if (billData.invoiceNumber !== undefined) payload.invoice_number = String(billData.invoiceNumber || '').trim();
+      if (billData.documentNumber !== undefined) payload.document_number = String(billData.documentNumber || '').trim();
+      if (billData.amount !== undefined) payload.amount = Number(billData.amount) || 0;
+      if (billData.category !== undefined) payload.category = billData.category || 'outros';
+      if (billData.paymentMethod !== undefined) payload.payment_method = billData.paymentMethod || 'pix';
+      if (billData.invoiceStatus !== undefined) payload.invoice_status = billData.invoiceStatus;
+      if (billData.notes !== undefined) payload.notes = String(billData.notes || '').trim();
+
+      if (billData.status !== undefined) {
+        payload.status = billData.status;
+        if (billData.status === 'pago') {
+          payload.payment_date = this._normalizeDateValue(billData.paymentDate) || window.AppConfig.utils.toISODateString();
+        } else {
+          payload.payment_date = null;
+        }
+      } else if (billData.paymentDate !== undefined) {
+        payload.payment_date = this._normalizeDateValue(billData.paymentDate);
+      }
+
+      if (
+        (billData.invoiceNumber !== undefined || billData.documentNumber !== undefined) &&
+        billData.invoiceStatus === undefined
+      ) {
+        const hasDoc = Boolean(
+          String(billData.invoiceNumber || '').trim() || String(billData.documentNumber || '').trim()
+        );
+        payload.invoice_status = hasDoc ? 'recebida' : 'aguardando';
+      }
+
+      return payload;
+    }
+
+    /**
+     * Inicializa configurações locais padrão
      * @private
      */
     _init() {
       try {
-        const wipeKey = 'contadiaria_wiped_all_bills_v1';
-        if (!localStorage.getItem(wipeKey)) {
-          // Limpa todas as contas existentes na primeira execução desta versão
-          localStorage.setItem(this.storageKey, JSON.stringify([]));
-          localStorage.setItem(wipeKey, 'true');
-        } else {
-          const existingData = localStorage.getItem(this.storageKey);
-          if (!existingData) {
-            localStorage.setItem(this.storageKey, JSON.stringify([]));
-          }
-        }
-
         const existingSettings = localStorage.getItem(this.settingsKey);
         if (!existingSettings) {
           const defaultSettings = {
@@ -60,12 +198,12 @@
           localStorage.setItem(this.settingsKey, JSON.stringify(defaultSettings));
         }
       } catch (err) {
-        console.error('Erro ao inicializar LocalStorage:', err);
+        console.error('Erro ao inicializar configurações locais:', err);
       }
     }
 
     /**
-     * Lê com segurança o array de contas do LocalStorage
+     * Lê o cache local de contas (usado apenas em fallback offline se Supabase estiver indisponível)
      * @private
      * @returns {Array<Object>}
      */
@@ -75,212 +213,195 @@
         const parsed = raw ? JSON.parse(raw) : [];
         return Array.isArray(parsed) ? parsed : [];
       } catch (err) {
-        console.error('Erro ao ler bills do localStorage:', err);
+        console.error('Erro ao ler cache local de bills:', err);
         return [];
       }
     }
 
     /**
-     * Retorna todas as contas cadastradas
-     * @returns {Promise<Array<Object>>}
+     * Atualiza espelho local em cache após leitura do Supabase
+     * @private
      */
-    async getAll() {
-      return new Promise((resolve) => {
-        try {
-          let bills = this._getStoredBills();
-          // Migração transparente de registros legados: CG -> LD e campos de despesas fixas
-          let migrated = false;
-          bills = bills.map((b) => {
-            if (b.location === 'CG') {
-              b.location = 'LD';
-              migrated = true;
-            }
-            const isFixed = b.expenseType === 'fixa' || b.category === 'fixas';
-            if (isFixed) {
-              if (!b.launchDueDate && b.dueDate) {
-                b.launchDueDate = b.dueDate;
-                migrated = true;
-              }
-              if (!b.startMonthKey) {
-                const orig = b.launchDueDate || b.dueDate;
-                b.startMonthKey = orig && orig.includes('-') ? orig.substring(0, 7) : '';
-                migrated = true;
-              }
-              if (!b.dueDay && b.dueDate && b.dueDate.includes('-')) {
-                b.dueDay = parseInt(b.dueDate.split('-')[2], 10) || 1;
-                migrated = true;
-              }
-              if (!b.monthlyOverrides && b.monthlyStatus) {
-                b.monthlyOverrides = { ...b.monthlyStatus };
-                migrated = true;
-              } else if (!b.monthlyOverrides) {
-                b.monthlyOverrides = {};
-                migrated = true;
-              }
-            }
-            return b;
-          });
-
-          // Deduplicação automática de contas idênticas no mesmo vencimento (ex: Siscart duplicada)
-          const seenBills = new Map();
-          const deduplicated = [];
-          for (const b of bills) {
-            const key = `${(b.description || '').trim().toLowerCase()}_${b.dueDate}_${Number(b.amount).toFixed(2)}`;
-            if (!seenBills.has(key)) {
-              seenBills.set(key, b);
-              deduplicated.push(b);
-            } else {
-              const prev = seenBills.get(key);
-              if (b.status === 'pago' && prev.status !== 'pago') {
-                const idx = deduplicated.indexOf(prev);
-                if (idx !== -1) deduplicated[idx] = b;
-                seenBills.set(key, b);
-              }
-              migrated = true;
-            }
-          }
-          if (deduplicated.length !== bills.length) {
-            bills = deduplicated;
-            migrated = true;
-          }
-
-          if (migrated) {
-            localStorage.setItem(this.storageKey, JSON.stringify(bills));
-          }
-          resolve(bills);
-        } catch (err) {
-          console.error('Falha ao ler contas do storage:', err);
-          resolve([]);
-        }
-      });
+    _syncLocalCache(bills) {
+      try {
+        localStorage.setItem(this.storageKey, JSON.stringify(bills || []));
+      } catch {
+        // Ignora erro de quota do localStorage
+      }
     }
 
     /**
-     * Retorna uma conta específica pelo ID
+     * Retorna todas as contas cadastradas diretamente da tabela `bills` do Supabase
+     * @returns {Promise<Array<Object>>}
+     */
+    async getAll() {
+      const supabase = this._getSupabase();
+
+      if (supabase) {
+        const { data, error } = await supabase
+          .from(this.billsTable)
+          .select('*')
+          .order('due_date', { ascending: true });
+
+        if (error) {
+          console.error('[StorageService] Erro ao consultar tabela bills no Supabase:', error);
+          throw new Error(error.message || 'Erro ao carregar despesas do Supabase.');
+        }
+
+        const bills = (data || []).map((row) => this._mapRowToBill(row)).filter(Boolean);
+        this._syncLocalCache(bills);
+        return bills;
+      }
+
+      // Fallback local caso SDK Supabase não esteja carregado
+      return this._getStoredBills();
+    }
+
+    /**
+     * Retorna uma conta específica pelo ID diretamente do Supabase
      * @param {string} id
      * @returns {Promise<Object|null>}
      */
     async getById(id) {
-      const bills = await this.getAll();
-      const found = bills.find((b) => b.id === id);
-      return found || null;
+      if (!id) return null;
+      const supabase = this._getSupabase();
+
+      if (supabase) {
+        const { data, error } = await supabase
+          .from(this.billsTable)
+          .select('*')
+          .eq('id', id)
+          .maybeSingle();
+
+        if (error) {
+          console.error('[StorageService] Erro ao buscar conta por ID no Supabase:', error);
+          throw new Error(error.message || 'Erro ao buscar despesa no Supabase.');
+        }
+
+        return data ? this._mapRowToBill(data) : null;
+      }
+
+      const bills = this._getStoredBills();
+      return bills.find((b) => String(b.id) === String(id)) || null;
     }
 
     /**
-     * Salva uma nova conta
+     * Grava uma nova conta diretamente na tabela `bills` do Supabase
      * @param {Object} billData
      * @returns {Promise<Object>}
      */
     async create(billData) {
-      return new Promise((resolve, reject) => {
-        try {
-          const bills = this._getStoredBills();
-          const dueDate = billData.dueDate;
-          const dueDay = billData.dueDay || (dueDate && dueDate.includes('-') ? parseInt(dueDate.split('-')[2], 10) : 1);
-          const startMonthKey = billData.startMonthKey || (dueDate && dueDate.includes('-') ? dueDate.substring(0, 7) : window.AppConfig.utils.toISODateString().substring(0, 7));
-          
-          const isFixed = ['fixa', 'variavel'].includes(billData.expenseType)
-            ? billData.expenseType === 'fixa'
-            : (billData.category === 'fixas');
+      if (window.AuthService && window.AuthService.isLiveConfigured && !window.AuthService.hasPermission('create_bill')) {
+        throw new Error('Permissão negada para cadastrar novas despesas.');
+      }
 
-          const finalStatus = billData.status || 'pendente';
-          const finalPaymentDate = finalStatus === 'pago' ? (billData.paymentDate || window.AppConfig.utils.toISODateString()) : null;
+      const supabase = this._getSupabase();
 
-          const newBill = {
-            id: billData.id || window.AppConfig.utils.generateId(),
-            description: String(billData.description || '').trim(),
-            location: ['LD', 'REC', 'SE'].includes(billData.location) ? billData.location : (billData.location === 'CG' ? 'LD' : 'LD'),
-            expenseType: isFixed ? 'fixa' : 'variavel',
-            dueDay,
-            dueDate,
-            invoiceNumber: String(billData.invoiceNumber || '').trim(),
-            documentNumber: String(billData.documentNumber || '').trim(),
-            amount: Number(billData.amount) || 0,
-            category: billData.category || 'outros',
-            status: finalStatus,
-            paymentMethod: billData.paymentMethod || 'pix',
-            invoiceStatus: billData.invoiceStatus || 'aguardando',
-            notes: String(billData.notes || '').trim(),
-            paymentDate: finalPaymentDate,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
-          };
+      if (supabase) {
+        const payload = this._mapBillToRow(billData, false);
+        const { data, error } = await supabase
+          .from(this.billsTable)
+          .insert([payload])
+          .select()
+          .single();
 
-          bills.unshift(newBill); // Insere no início
-          localStorage.setItem(this.storageKey, JSON.stringify(bills));
-          resolve(newBill);
-        } catch (err) {
-          reject(err);
+        if (error) {
+          console.error('[StorageService] Erro ao inserir conta no Supabase:', error);
+          throw new Error(error.message || 'Erro ao gravar despesa no Supabase.');
         }
+
+        return this._mapRowToBill(data);
+      }
+
+      // Fallback local caso SDK Supabase não esteja carregado
+      const bills = this._getStoredBills();
+      const row = this._mapBillToRow(billData, false);
+      const localBill = this._mapRowToBill({
+        ...row,
+        id: billData.id || window.AppConfig.utils.generateId()
       });
+      bills.unshift(localBill);
+      this._syncLocalCache(bills);
+      return localBill;
     }
 
     /**
-     * Atualiza uma conta existente
-     * Cada conta pertence exclusivamente ao seu próprio lançamento
+     * Atualiza uma conta existente diretamente na tabela `bills` do Supabase
      * @param {string} id
      * @param {Object} updates
      * @returns {Promise<Object>}
      */
     async update(id, updates) {
-      return new Promise((resolve, reject) => {
-        try {
-          const bills = this._getStoredBills();
-          const index = bills.findIndex((b) => b.id === id);
+      if (window.AuthService && window.AuthService.isLiveConfigured && !window.AuthService.hasPermission('update_bill')) {
+        throw new Error('Permissão negada para atualizar despesas.');
+      }
 
-          if (index === -1) {
-            return reject(new Error(`Conta com id "${id}" não encontrada.`));
-          }
+      const supabase = this._getSupabase();
 
-          const existing = bills[index];
-          const updated = {
-            ...existing,
-            ...updates,
-            updatedAt: new Date().toISOString()
-          };
+      if (supabase) {
+        const payload = this._mapBillToRow(updates, true);
+        const { data, error } = await supabase
+          .from(this.billsTable)
+          .update(payload)
+          .eq('id', id)
+          .select()
+          .single();
 
-          if (updated.location === 'CG') {
-            updated.location = 'LD';
-          }
-
-          if (updates.dueDate && updates.dueDate.includes('-')) {
-            const parts = updates.dueDate.split('-');
-            if (parts.length === 3) {
-              updated.dueDay = parseInt(parts[2], 10);
-            }
-          }
-
-          if (updated.status === 'pago' && !updated.paymentDate) {
-            updated.paymentDate = window.AppConfig.utils.toISODateString();
-          } else if (updated.status !== 'pago') {
-            updated.paymentDate = null;
-          }
-
-          bills[index] = updated;
-          localStorage.setItem(this.storageKey, JSON.stringify(bills));
-          resolve(updated);
-        } catch (err) {
-          reject(err);
+        if (error) {
+          console.error('[StorageService] Erro ao atualizar conta no Supabase:', error);
+          throw new Error(error.message || 'Erro ao atualizar despesa no Supabase.');
         }
-      });
+
+        return this._mapRowToBill(data);
+      }
+
+      // Fallback local caso SDK Supabase não esteja carregado
+      const bills = this._getStoredBills();
+      const index = bills.findIndex((b) => String(b.id) === String(id));
+      if (index === -1) {
+        throw new Error(`Conta com id "${id}" não encontrada.`);
+      }
+      const updated = { ...bills[index], ...updates, updatedAt: new Date().toISOString() };
+      if (updated.status === 'pago' && !updated.paymentDate) {
+        updated.paymentDate = window.AppConfig.utils.toISODateString();
+      } else if (updated.status !== 'pago') {
+        updated.paymentDate = null;
+      }
+      bills[index] = updated;
+      this._syncLocalCache(bills);
+      return updated;
     }
 
     /**
-     * Remove uma conta pelo ID
+     * Elimina uma conta pelo ID diretamente da tabela `bills` do Supabase
      * @param {string} id
      * @returns {Promise<boolean>}
      */
     async delete(id) {
-      return new Promise((resolve, reject) => {
-        try {
-          const bills = this._getStoredBills();
-          const filtered = bills.filter((b) => b.id !== id);
-          localStorage.setItem(this.storageKey, JSON.stringify(filtered));
-          resolve(true);
-        } catch (err) {
-          reject(err);
+      if (window.AuthService && window.AuthService.isLiveConfigured && !window.AuthService.hasPermission('delete_bill')) {
+        throw new Error('Permissão negada para excluir despesas.');
+      }
+
+      const supabase = this._getSupabase();
+
+      if (supabase) {
+        const { error } = await supabase
+          .from(this.billsTable)
+          .delete()
+          .eq('id', id);
+
+        if (error) {
+          console.error('[StorageService] Erro ao excluir conta no Supabase:', error);
+          throw new Error(error.message || 'Erro ao excluir despesa no Supabase.');
         }
-      });
+
+        return true;
+      }
+
+      // Fallback local caso SDK Supabase não esteja carregado
+      const bills = this._getStoredBills().filter((b) => String(b.id) !== String(id));
+      this._syncLocalCache(bills);
+      return true;
     }
 
     /**
@@ -297,22 +418,58 @@
      * @returns {Promise<Array<Object>>}
      */
     async resetWithMock() {
-      return new Promise((resolve) => {
-        const mock = window.MockData.generate();
-        localStorage.setItem(this.storageKey, JSON.stringify(mock));
-        resolve(mock);
-      });
+      const mock = window.MockData.generate();
+      const supabase = this._getSupabase();
+
+      if (supabase) {
+        await this.clearAll();
+        const rows = mock.map((b) => this._mapBillToRow(b, false));
+        const { data, error } = await supabase
+          .from(this.billsTable)
+          .insert(rows)
+          .select();
+
+        if (error) {
+          console.error('[StorageService] Erro ao restaurar mock no Supabase:', error);
+          throw new Error(error.message || 'Erro ao restaurar dados de demonstração.');
+        }
+
+        const mapped = (data || []).map((row) => this._mapRowToBill(row));
+        this._syncLocalCache(mapped);
+        return mapped;
+      }
+
+      this._syncLocalCache(mock);
+      return mock;
     }
 
     /**
-     * Limpa todas as contas
+     * Limpa todas as contas (Restrito ao Master quando autenticado no Supabase)
      * @returns {Promise<void>}
      */
     async clearAll() {
-      return new Promise((resolve) => {
-        localStorage.setItem(this.storageKey, JSON.stringify([]));
-        resolve();
-      });
+      if (window.AuthService && window.AuthService.isLiveConfigured && !window.AuthService.hasPermission('clear_all_bills')) {
+        throw new Error('Apenas o administrador Master pode limpar todos os lançamentos.');
+      }
+
+      const supabase = this._getSupabase();
+
+      if (supabase) {
+        const { error } = await supabase
+          .from(this.billsTable)
+          .delete()
+          .not('id', 'is', null);
+
+        if (error) {
+          console.error('[StorageService] Erro ao limpar tabela bills no Supabase:', error);
+          throw new Error(error.message || 'Erro ao limpar despesas no Supabase.');
+        }
+
+        this._syncLocalCache([]);
+        return;
+      }
+
+      this._syncLocalCache([]);
     }
 
     /**
@@ -711,7 +868,18 @@
         const remainingKeys = Object.keys(categories);
         const fallbackCat = remainingKeys.length > 0 ? remainingKeys[0] : 'geral';
 
-        // Reatribui contas vinculadas a essa categoria
+        // Reatribui contas vinculadas a essa categoria (no Supabase e no cache local)
+        const supabase = this._getSupabase();
+        if (supabase) {
+          const { error: catErr } = await supabase
+            .from(this.billsTable)
+            .update({ category: fallbackCat, updated_at: new Date().toISOString() })
+            .eq('category', catId);
+          if (catErr) {
+            console.warn('[StorageService] Aviso ao reatribuir categoria no Supabase:', catErr.message);
+          }
+        }
+
         const bills = this._getStoredBills();
         let billsChanged = false;
         bills.forEach((b) => {
@@ -1002,7 +1170,7 @@
       const targetItems = Array.isArray(selectedIds) && selectedIds.length > 0
         ? items.filter((i) => selectedIds.includes(i.id))
         : items;
-      const stored = this._getStoredBills();
+      const stored = await this.getAll();
       const pad = (n) => String(n).padStart(2, '0');
       const monthPrefix = `${year}-${pad(monthIndex + 1)}`;
       const currentMonthBills = stored.filter((b) => b.dueDate && b.dueDate.startsWith(monthPrefix));
@@ -1049,7 +1217,7 @@
      */
     async launchAllRecurringToMonth(year, monthIndex) {
       const items = await this.getRecurringBills();
-      const stored = this._getStoredBills();
+      const stored = await this.getAll();
       const pad = (n) => String(n).padStart(2, '0');
       const monthPrefix = `${year}-${pad(monthIndex + 1)}`;
       const currentMonthBills = stored.filter((b) => b.dueDate && b.dueDate.startsWith(monthPrefix));

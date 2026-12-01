@@ -1,136 +1,202 @@
 /**
  * Sistema de Gerenciamento de Pagamento de Contas Diário - 2º Oficial SJC
  * Serviço de Autenticação e Controle de Acesso (AuthService)
- * Integração com Supabase Auth e Tabela public.profiles
+ * Integração com Supabase Auth (e-mail/senha) e tabela public.profiles (master vs operator)
  */
 
 (function (window) {
   'use strict';
+
+  const ROLE_PERMISSIONS = {
+    master: new Set([
+      'view_bills',
+      'create_bill',
+      'update_bill',
+      'delete_bill',
+      'clear_all_bills',
+      'export_reports',
+      'manage_users',
+      'invite_users',
+      'edit_users',
+      'delete_users',
+      'manage_settings'
+    ]),
+    operator: new Set([
+      'view_bills',
+      'create_bill',
+      'update_bill',
+      'delete_bill',
+      'export_reports'
+    ])
+  };
 
   class AuthService {
     constructor() {
       this.currentUser = null;
       this.currentProfile = null;
       this.isRecoveryMode = false;
-      this.authChangeListeners = [];
+      this._authSubscription = null;
+      this._lastNotifiedUserId = null;
     }
 
     /**
-     * Retorna o cliente Supabase instanciado
+     * Retorna o cliente Supabase instanciado por js/supabaseConfig.js
      * @private
      */
     get _client() {
-      return window.supabaseClient;
+      return window.supabaseClient || (window.SUPABASE_CONFIG && window.SUPABASE_CONFIG.getClient());
     }
 
     /**
-     * Verifica se o Supabase está com credenciais reais configuradas
+     * Verifica se o Supabase está configurado com URL e chave válidas
      */
     get isLiveConfigured() {
-      return window.SUPABASE_CONFIG && window.SUPABASE_CONFIG.isConfigured();
+      return Boolean(window.SUPABASE_CONFIG && window.SUPABASE_CONFIG.isConfigured() && this._client);
     }
 
     /**
-     * Inicializa o serviço de autenticação, escuta mudanças de estado e valida a sessão
+     * Normaliza o papel do usuário para o par oficial: 'master' | 'operator'
+     * Aceita aliases legados/PT-BR ('admin' -> 'master', 'operador'/'financeiro' -> 'operator')
+     * @param {string} role
+     * @returns {'master'|'operator'}
+     */
+    normalizeRole(role) {
+      const clean = String(role || '').trim().toLowerCase();
+      if (clean === 'master' || clean === 'admin') {
+        return 'master';
+      }
+      return 'operator';
+    }
+
+    /**
+     * Inicializa o serviço de autenticação, escuta mudanças de estado e valida a sessão ativa
      * @param {Object} callbacks { onAuthenticated, onUnauthenticated, onPasswordRecovery }
      */
     async init(callbacks = {}) {
       const { onAuthenticated, onUnauthenticated, onPasswordRecovery } = callbacks;
 
-      // 1. Detecção de modo de recuperação de senha pela URL (quando o convidado clica no e-mail)
+      // 1. Detecção de fluxo de recuperação/definição de senha via URL
       const hash = window.location.hash || '';
-      if (hash.includes('type=recovery') || hash.includes('access_token=')) {
+      const search = window.location.search || '';
+      if (
+        hash.includes('type=recovery') ||
+        hash.includes('type=invite') ||
+        search.includes('type=recovery') ||
+        search.includes('type=invite')
+      ) {
         this.isRecoveryMode = true;
       }
 
-      // 2. Se o Supabase estiver configurado com credenciais reais
-      if (this.isLiveConfigured && this._client) {
-        // Escuta eventos de autenticação do Supabase
-        this._client.auth.onAuthStateChange(async (event, session) => {
-          console.log('[AuthService] Evento Supabase Auth:', event);
-
-          if (event === 'PASSWORD_RECOVERY') {
-            this.isRecoveryMode = true;
-            this.currentUser = session?.user || null;
-            if (typeof onPasswordRecovery === 'function') {
-              onPasswordRecovery(this.currentUser);
-            }
-            return;
-          }
-
-          if (event === 'SIGNED_IN' && session?.user) {
-            this.currentUser = session.user;
-            await this._loadUserProfile(session.user.id);
-
-            // Validação de conta ativa
-            if (this.currentProfile && this.currentProfile.ativo === false) {
-              await this.logout();
-              if (window.UIManager) {
-                window.UIManager.showToast('Seu acesso está inativo. Entre em contato com o administrador Master.', 'error', 5000);
-              }
-              if (typeof onUnauthenticated === 'function') onUnauthenticated();
-              return;
-            }
-
-            if (!this.isRecoveryMode && typeof onAuthenticated === 'function') {
-              onAuthenticated(this.currentUser, this.currentProfile);
-            }
-          } else if (event === 'SIGNED_OUT') {
-            this.currentUser = null;
-            this.currentProfile = null;
-            this.isRecoveryMode = false;
-            if (typeof onUnauthenticated === 'function') {
-              onUnauthenticated();
-            }
-          }
-        });
-
-        // Verificação da sessão ativa existente
-        try {
-          const { data: { session }, error } = await this._client.auth.getSession();
-          if (error) throw error;
-
-          if (this.isRecoveryMode) {
-            if (typeof onPasswordRecovery === 'function') {
-              onPasswordRecovery(session?.user || null);
-            }
-            return;
-          }
-
-          if (session && session.user) {
-            this.currentUser = session.user;
-            await this._loadUserProfile(session.user.id);
-
-            if (this.currentProfile && this.currentProfile.ativo === false) {
-              await this.logout();
-              if (typeof onUnauthenticated === 'function') onUnauthenticated();
-              return;
-            }
-
-            if (typeof onAuthenticated === 'function') {
-              onAuthenticated(this.currentUser, this.currentProfile);
-            }
-          } else {
-            if (typeof onUnauthenticated === 'function') {
-              onUnauthenticated();
-            }
-          }
-        } catch (err) {
-          console.error('[AuthService] Erro ao obter sessão inicial:', err);
-          if (typeof onUnauthenticated === 'function') onUnauthenticated();
-        }
-      } else {
-        // Modo Local/Demonstração (caso o usuário ainda não tenha colado a URL e Anon Key do Supabase)
+      if (!this.isLiveConfigured) {
         this._initDemoMode(callbacks);
+        return;
+      }
+
+      const notifyAuthenticated = (user, profile) => {
+        if (!user || this.isRecoveryMode) return;
+        if (this._lastNotifiedUserId === user.id) return;
+        this._lastNotifiedUserId = user.id;
+        if (typeof onAuthenticated === 'function') {
+          onAuthenticated(user, profile);
+        }
+      };
+
+      // 2. Registra listener oficial de eventos do Supabase Auth
+      if (this._authSubscription && typeof this._authSubscription.unsubscribe === 'function') {
+        this._authSubscription.unsubscribe();
+      }
+
+      const { data: listenerData } = this._client.auth.onAuthStateChange(async (event, session) => {
+        console.log('[AuthService] Evento Supabase Auth:', event);
+
+        if (event === 'PASSWORD_RECOVERY') {
+          this.isRecoveryMode = true;
+          this.currentUser = session?.user || null;
+          this._lastNotifiedUserId = null;
+          if (typeof onPasswordRecovery === 'function') {
+            onPasswordRecovery(this.currentUser);
+          }
+          return;
+        }
+
+        if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session?.user) {
+          this.currentUser = session.user;
+          await this._loadUserProfile(session.user.id);
+
+          if (this.currentProfile && this.currentProfile.ativo === false) {
+            await this.logout();
+            if (window.UIManager) {
+              window.UIManager.showToast(
+                'Seu acesso está inativo. Entre em contato com o administrador Master.',
+                'error',
+                5000
+              );
+            }
+            if (typeof onUnauthenticated === 'function') onUnauthenticated();
+            return;
+          }
+
+          if (event === 'SIGNED_IN') {
+            notifyAuthenticated(this.currentUser, this.currentProfile);
+          }
+        } else if (event === 'SIGNED_OUT') {
+          this.currentUser = null;
+          this.currentProfile = null;
+          this.isRecoveryMode = false;
+          this._lastNotifiedUserId = null;
+          if (typeof onUnauthenticated === 'function') {
+            onUnauthenticated();
+          }
+        }
+      });
+
+      this._authSubscription = listenerData?.subscription || null;
+
+      // 3. Verifica sessão existente ao carregar a página
+      try {
+        const { data: { session }, error } = await this._client.auth.getSession();
+        if (error) throw error;
+
+        if (this.isRecoveryMode) {
+          this.currentUser = session?.user || null;
+          if (typeof onPasswordRecovery === 'function') {
+            onPasswordRecovery(this.currentUser);
+          }
+          return;
+        }
+
+        if (session && session.user) {
+          this.currentUser = session.user;
+          await this._loadUserProfile(session.user.id);
+
+          if (this.currentProfile && this.currentProfile.ativo === false) {
+            await this.logout();
+            if (typeof onUnauthenticated === 'function') onUnauthenticated();
+            return;
+          }
+
+          notifyAuthenticated(this.currentUser, this.currentProfile);
+        } else {
+          this._lastNotifiedUserId = null;
+          if (typeof onUnauthenticated === 'function') {
+            onUnauthenticated();
+          }
+        }
+      } catch (err) {
+        console.error('[AuthService] Erro ao validar sessão inicial:', err);
+        this._lastNotifiedUserId = null;
+        if (typeof onUnauthenticated === 'function') {
+          onUnauthenticated();
+        }
       }
     }
 
     /**
-     * Inicialização em modo demonstração local seguro (quando Supabase não configurado)
+     * Fallback local caso o cliente Supabase não esteja disponível
      * @private
      */
     _initDemoMode(callbacks) {
-      console.warn('[AuthService] Executando em modo de pré-visualização local. Configure o Supabase para segurança total.');
+      console.warn('[AuthService] Cliente Supabase indisponível. Operando em modo de contingência local.');
       const savedUser = localStorage.getItem('contadiaria_demo_auth_user');
       const savedProfile = localStorage.getItem('contadiaria_demo_auth_profile');
 
@@ -144,54 +210,66 @@
         } catch {
           if (typeof callbacks.onUnauthenticated === 'function') callbacks.onUnauthenticated();
         }
-      } else {
-        if (typeof callbacks.onUnauthenticated === 'function') {
-          callbacks.onUnauthenticated();
-        }
+      } else if (typeof callbacks.onUnauthenticated === 'function') {
+        callbacks.onUnauthenticated();
       }
     }
 
     /**
-     * Carrega o perfil do usuário na tabela public.profiles
+     * Carrega o perfil do usuário autenticado na tabela public.profiles
      * @private
      * @param {string} userId
      */
     async _loadUserProfile(userId) {
-      if (!this._client) return null;
+      if (!this._client || !userId) return null;
 
       try {
         const { data, error } = await this._client
           .from('profiles')
           .select('*')
           .eq('id', userId)
-          .single();
+          .maybeSingle();
 
         if (error) {
-          console.warn('[AuthService] Perfil não localizado na tabela profiles. Criando perfil padrão...', error);
-          // Fallback: se o perfil ainda não foi criado pela trigger, cria ou usa metadados
-          const meta = this.currentUser?.user_metadata || {};
-          const fallbackProfile = {
-            id: userId,
-            nome: meta.nome || (this.currentUser?.email ? this.currentUser.email.split('@')[0] : 'Usuário'),
-            email: this.currentUser?.email || '',
-            role: meta.role || 'operador',
-            ativo: true,
-            created_at: new Date().toISOString()
-          };
-          this.currentProfile = fallbackProfile;
-          return fallbackProfile;
+          console.warn('[AuthService] Aviso ao consultar tabela profiles:', error.message);
         }
 
-        this.currentProfile = data;
-        return data;
+        if (data) {
+          const normalized = {
+            ...data,
+            nome: data.nome || data.name || (data.email ? data.email.split('@')[0] : 'Usuário'),
+            role: this.normalizeRole(data.role),
+            rawRole: data.role,
+            ativo: data.ativo !== false
+          };
+          this.currentProfile = normalized;
+          return normalized;
+        }
+
+        // Fallback seguro usando metadados do Auth caso a linha em profiles ainda não exista
+        const meta = this.currentUser?.user_metadata || {};
+        const appMeta = this.currentUser?.app_metadata || {};
+        const fallbackRole = this.normalizeRole(meta.role || appMeta.role || 'operator');
+        const fallbackProfile = {
+          id: userId,
+          nome: meta.nome || meta.name || (this.currentUser?.email ? this.currentUser.email.split('@')[0] : 'Usuário'),
+          email: this.currentUser?.email || '',
+          role: fallbackRole,
+          rawRole: fallbackRole,
+          ativo: true,
+          created_at: new Date().toISOString()
+        };
+
+        this.currentProfile = fallbackProfile;
+        return fallbackProfile;
       } catch (err) {
-        console.error('[AuthService] Falha ao carregar perfil:', err);
+        console.error('[AuthService] Falha ao carregar perfil do usuário:', err);
         return null;
       }
     }
 
     /**
-     * Realiza o login com E-mail e Senha
+     * Realiza o login com E-mail e Senha via Supabase Auth
      * @param {string} email
      * @param {string} password
      * @returns {Promise<{user: Object, profile: Object}>}
@@ -201,80 +279,80 @@
       const cleanPass = String(password || '').trim();
 
       if (!cleanEmail || !cleanPass) {
-        throw new Error('Por favor, informe seu e-mail institucional e senha.');
+        throw new Error('Por favor, informe seu e-mail corporativo e senha.');
       }
 
-      // Se Supabase real configurado
-      if (this.isLiveConfigured && this._client) {
-        const { data, error } = await this._client.auth.signInWithPassword({
-          email: cleanEmail,
-          password: cleanPass
-        });
-
-        if (error) {
-          if (error.message.includes('Invalid login credentials')) {
-            throw new Error('E-mail ou senha incorretos. Verifique suas credenciais.');
-          } else if (error.message.includes('Email not confirmed')) {
-            throw new Error('E-mail ainda não confirmado. Verifique sua caixa de entrada.');
-          }
-          throw new Error(error.message || 'Erro ao realizar login.');
-        }
-
-        if (!data.user) {
-          throw new Error('Não foi possível autenticar o usuário.');
-        }
-
-        this.currentUser = data.user;
-        const profile = await this._loadUserProfile(data.user.id);
-
-        if (profile && profile.ativo === false) {
-          await this.logout();
-          throw new Error('Seu acesso está inativo no sistema. Contate o administrador Master.');
-        }
-
-        return { user: data.user, profile: this.currentProfile };
-      } else {
-        // Fallback Demo Login
+      if (!this.isLiveConfigured) {
         return this._loginDemo(cleanEmail, cleanPass);
       }
+
+      const { data, error } = await this._client.auth.signInWithPassword({
+        email: cleanEmail,
+        password: cleanPass
+      });
+
+      if (error) {
+        const msg = String(error.message || '');
+        if (msg.includes('Invalid login credentials')) {
+          throw new Error('E-mail ou senha incorretos. Verifique suas credenciais.');
+        }
+        if (msg.includes('Email not confirmed')) {
+          throw new Error('E-mail ainda não confirmado. Verifique sua caixa de entrada.');
+        }
+        if (msg.includes('Too many requests')) {
+          throw new Error('Muitas tentativas de acesso. Aguarde alguns instantes e tente novamente.');
+        }
+        throw new Error(msg || 'Erro ao realizar autenticação no Supabase.');
+      }
+
+      if (!data?.user) {
+        throw new Error('Não foi possível autenticar o usuário.');
+      }
+
+      this.currentUser = data.user;
+      const profile = await this._loadUserProfile(data.user.id);
+
+      if (profile && profile.ativo === false) {
+        await this.logout();
+        throw new Error('Seu acesso está inativo no sistema. Contate o administrador Master.');
+      }
+
+      return { user: data.user, profile: this.currentProfile };
     }
 
     /**
-     * Fallback Demo Login para testes sem chaves configuradas
+     * Fallback local de login apenas se Supabase não estiver carregado
      * @private
      */
-    _loginDemo(email, password) {
-      // Reconhece master padrão de demonstração
+    _loginDemo(email) {
       const isMaster = email.includes('admin') || email.includes('master') || email.includes('wesley');
       const mockUser = {
         id: 'usr_demo_' + Date.now().toString(36),
-        email: email,
-        user_metadata: { nome: isMaster ? 'Wesley Paranhos (Master)' : 'Operador do Cartório' }
+        email,
+        user_metadata: { nome: isMaster ? 'Wesley Paranhos' : 'Operador do Cartório' }
       };
       const mockProfile = {
         id: mockUser.id,
         nome: isMaster ? 'Wesley Paranhos' : 'Operador do Cartório',
-        email: email,
-        role: isMaster ? 'master' : 'operador',
+        email,
+        role: isMaster ? 'master' : 'operator',
         ativo: true,
         created_at: new Date().toISOString()
       };
 
       this.currentUser = mockUser;
       this.currentProfile = mockProfile;
-
       localStorage.setItem('contadiaria_demo_auth_user', JSON.stringify(mockUser));
       localStorage.setItem('contadiaria_demo_auth_profile', JSON.stringify(mockProfile));
-
       return { user: mockUser, profile: mockProfile };
     }
 
     /**
-     * Encerra a sessão ativa com segurança
+     * Encerra a sessão ativa no Supabase com segurança
      */
     async logout() {
       try {
-        if (this.isLiveConfigured && this._client) {
+        if (this.isLiveConfigured) {
           await this._client.auth.signOut();
         }
       } catch (err) {
@@ -283,10 +361,10 @@
         this.currentUser = null;
         this.currentProfile = null;
         this.isRecoveryMode = false;
+        this._lastNotifiedUserId = null;
         localStorage.removeItem('contadiaria_demo_auth_user');
         localStorage.removeItem('contadiaria_demo_auth_profile');
 
-        // Limpa tokens do hash da URL
         if (window.location.hash) {
           history.replaceState(null, null, window.location.pathname + window.location.search);
         }
@@ -294,7 +372,7 @@
     }
 
     /**
-     * Envia link de redefinição de senha para o e-mail informado
+     * Envia link de redefinição/criação de senha para o e-mail informado
      * @param {string} email
      */
     async sendPasswordReset(email) {
@@ -303,24 +381,23 @@
         throw new Error('Informe o e-mail para receber as instruções de redefinição.');
       }
 
-      if (this.isLiveConfigured && this._client) {
-        const redirectUrl = window.location.origin + window.location.pathname;
-        const { error } = await this._client.auth.resetPasswordForEmail(cleanEmail, {
-          redirectTo: redirectUrl
-        });
-
-        if (error) {
-          throw new Error(error.message || 'Erro ao enviar e-mail de redefinição.');
-        }
-        return true;
-      } else {
-        // Simulação Demo
-        return new Promise((resolve) => setTimeout(resolve, 800));
+      if (!this.isLiveConfigured) {
+        return new Promise((resolve) => setTimeout(resolve, 600));
       }
+
+      const redirectUrl = window.location.origin + window.location.pathname;
+      const { error } = await this._client.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo: redirectUrl
+      });
+
+      if (error) {
+        throw new Error(error.message || 'Erro ao enviar e-mail de redefinição.');
+      }
+      return true;
     }
 
     /**
-     * Atualiza a senha do usuário atualmente autenticado (usado na criação/redefinição de senha)
+     * Atualiza a senha do usuário atualmente autenticado (fluxo de primeiro acesso / recuperação)
      * @param {string} newPassword
      */
     async updatePassword(newPassword) {
@@ -329,110 +406,77 @@
         throw new Error('A nova senha deve ter no mínimo 6 caracteres.');
       }
 
-      if (this.isLiveConfigured && this._client) {
-        const { data, error } = await this._client.auth.updateUser({
-          password: cleanPass
-        });
-
-        if (error) {
-          throw new Error(error.message || 'Falha ao atualizar senha.');
-        }
-
-        this.isRecoveryMode = false;
-        if (window.location.hash) {
-          history.replaceState(null, null, window.location.pathname + window.location.search);
-        }
-
-        if (data && data.user) {
-          this.currentUser = data.user;
-          await this._loadUserProfile(data.user.id);
-        }
-
-        return true;
-      } else {
+      if (!this.isLiveConfigured) {
         this.isRecoveryMode = false;
         return true;
       }
+
+      const { data, error } = await this._client.auth.updateUser({
+        password: cleanPass
+      });
+
+      if (error) {
+        throw new Error(error.message || 'Falha ao atualizar senha.');
+      }
+
+      this.isRecoveryMode = false;
+      if (window.location.hash) {
+        history.replaceState(null, null, window.location.pathname + window.location.search);
+      }
+
+      if (data?.user) {
+        this.currentUser = data.user;
+        await this._loadUserProfile(data.user.id);
+      }
+
+      return true;
     }
 
     /**
-     * Cadastra um novo usuário e envia o convite com link por e-mail para ele definir a senha
+     * Helper para upsert/update em profiles com compatibilidade automática entre 'operator' e 'operador'
+     * @private
+     */
+    async _upsertProfileWithRoleCompat(payload) {
+      const firstAttempt = await this._client
+        .from('profiles')
+        .upsert(payload, { onConflict: payload.id ? 'id' : 'email' });
+
+      if (
+        firstAttempt.error &&
+        String(firstAttempt.error.message || '').includes('profiles_role_check') &&
+        (payload.role === 'operator' || payload.role === 'operador')
+      ) {
+        const altRole = payload.role === 'operator' ? 'operador' : 'operator';
+        return this._client
+          .from('profiles')
+          .upsert({ ...payload, role: altRole }, { onConflict: payload.id ? 'id' : 'email' });
+      }
+      return firstAttempt;
+    }
+
+    /**
+     * Cadastra um novo usuário e envia e-mail com link para definição da própria senha
      * EXCLUSIVO PARA O PAPEL MASTER
      * @param {Object} param0 { nome, email, role }
      */
-    async inviteUser({ nome, email, role = 'operador' }) {
-      if (!this.isMaster()) {
-        throw new Error('Acesso negado: Apenas administradores com papel Master podem convidar novos usuários.');
+    async inviteUser({ nome, email, role = 'operator' }) {
+      if (!this.hasPermission('invite_users')) {
+        throw new Error('Acesso negado: Apenas administradores Master podem convidar novos usuários.');
       }
 
       const cleanNome = String(nome || '').trim();
       const cleanEmail = String(email || '').trim().toLowerCase();
-      const cleanRole = role === 'master' ? 'master' : 'operador';
+      const normalizedRole = this.normalizeRole(role);
 
       if (!cleanNome) throw new Error('Por favor, informe o nome completo do usuário.');
-      if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Por favor, informe um endereço de e-mail válido.');
+      if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Por favor, informe um e-mail válido.');
 
-      if (this.isLiveConfigured && this._client) {
-        // Gera senha temporária de alta entropia para criação inicial segura no Supabase
-        const tempPassword = 'Auth_' + Math.random().toString(36).substring(2) + Date.now().toString(36) + '!#A1';
-        const redirectUrl = window.location.origin + window.location.pathname;
-
-        // 1. Cria o usuário no Auth informando metadados de nome e role
-        const { data: signUpData, error: signUpError } = await this._client.auth.signUp({
-          email: cleanEmail,
-          password: tempPassword,
-          options: {
-            data: {
-              nome: cleanNome,
-              role: cleanRole
-            }
-          }
-        });
-
-        if (signUpError) {
-          // Se o usuário já existir no auth, dispara o resetPassword para redefinição/convite
-          if (signUpError.message.includes('already registered') || signUpError.message.includes('already exists')) {
-            await this._client.auth.resetPasswordForEmail(cleanEmail, { redirectTo: redirectUrl });
-            // Garante que o perfil está atualizado
-            await this._client.from('profiles').upsert({
-              nome: cleanNome,
-              email: cleanEmail,
-              role: cleanRole,
-              ativo: true
-            }, { onConflict: 'email' });
-            return { email: cleanEmail, nome: cleanNome, role: cleanRole, resent: true };
-          }
-          throw new Error(signUpError.message || 'Erro ao registrar usuário no Supabase.');
-        }
-
-        // 2. Dispara imediatamente o e-mail de redefinição / criação da própria senha com redirectTo
-        try {
-          await this._client.auth.resetPasswordForEmail(cleanEmail, {
-            redirectTo: redirectUrl
-          });
-        } catch (mailErr) {
-          console.warn('[AuthService] Aviso ao enviar link de redefinição:', mailErr);
-        }
-
-        // 3. Garante que a linha em public.profiles exista com os dados corretos
-        if (signUpData?.user?.id) {
-          await this._client.from('profiles').upsert({
-            id: signUpData.user.id,
-            nome: cleanNome,
-            email: cleanEmail,
-            role: cleanRole,
-            ativo: true
-          });
-        }
-
-        return { email: cleanEmail, nome: cleanNome, role: cleanRole, user: signUpData.user };
-      } else {
-        // Mock local
+      if (!this.isLiveConfigured) {
         const mockNew = {
           id: 'usr_' + Date.now().toString(36),
           nome: cleanNome,
           email: cleanEmail,
-          role: cleanRole,
+          role: normalizedRole,
           ativo: true,
           created_at: new Date().toISOString()
         };
@@ -442,118 +486,178 @@
         localStorage.setItem('contadiaria_demo_profiles_v1', JSON.stringify(list));
         return mockNew;
       }
+
+      const tempPassword =
+        'Cartorio_' + Math.random().toString(36).substring(2) + Date.now().toString(36) + '!#A9';
+      const redirectUrl = window.location.origin + window.location.pathname;
+
+      // Usa cliente efêmero sem persistência para NÃO derrubar a sessão atual do Master
+      const signupClient =
+        (window.SUPABASE_CONFIG && window.SUPABASE_CONFIG.createEphemeralClient()) || this._client;
+
+      const { data: signUpData, error: signUpError } = await signupClient.auth.signUp({
+        email: cleanEmail,
+        password: tempPassword,
+        options: {
+          emailRedirectTo: redirectUrl,
+          data: {
+            nome: cleanNome,
+            role: normalizedRole
+          }
+        }
+      });
+
+      if (signUpError) {
+        const msg = String(signUpError.message || '');
+        if (msg.includes('already registered') || msg.includes('already exists')) {
+          await this._client.auth.resetPasswordForEmail(cleanEmail, { redirectTo: redirectUrl });
+          await this._upsertProfileWithRoleCompat({
+            nome: cleanNome,
+            email: cleanEmail,
+            role: normalizedRole,
+            ativo: true
+          });
+          return { email: cleanEmail, nome: cleanNome, role: normalizedRole, resent: true };
+        }
+        throw new Error(msg || 'Erro ao registrar usuário no Supabase.');
+      }
+
+      // Dispara e-mail oficial para o convidado definir sua própria senha
+      try {
+        await this._client.auth.resetPasswordForEmail(cleanEmail, {
+          redirectTo: redirectUrl
+        });
+      } catch (mailErr) {
+        console.warn('[AuthService] Aviso ao disparar link de definição de senha:', mailErr);
+      }
+
+      if (signUpData?.user?.id) {
+        const { error: profileErr } = await this._upsertProfileWithRoleCompat({
+          id: signUpData.user.id,
+          nome: cleanNome,
+          email: cleanEmail,
+          role: normalizedRole,
+          ativo: true
+        });
+        if (profileErr) {
+          console.warn('[AuthService] Aviso ao sincronizar perfil na tabela profiles:', profileErr.message);
+        }
+      }
+
+      return { email: cleanEmail, nome: cleanNome, role: normalizedRole, user: signUpData?.user };
     }
 
     /**
-     * Lista todos os perfis de usuários cadastrados
-     * Apenas o Master tem permissão pelas regras de RLS
+     * Lista todos os perfis cadastrados (Restrito ao Master)
      */
     async listUsers() {
-      if (!this.isMaster()) {
+      if (!this.hasPermission('manage_users')) {
         return [];
       }
 
-      if (this.isLiveConfigured && this._client) {
-        const { data, error } = await this._client
-          .from('profiles')
-          .select('*')
-          .order('created_at', { ascending: false });
-
-        if (error) {
-          console.error('[AuthService] Erro ao listar perfis:', error);
-          throw new Error('Falha ao carregar lista de usuários do Supabase.');
-        }
-
-        return data || [];
-      } else {
-        // Mock demo
+      if (!this.isLiveConfigured) {
         const raw = localStorage.getItem('contadiaria_demo_profiles_v1');
-        let list = raw ? JSON.parse(raw) : null;
-        if (!list || list.length === 0) {
-          list = [
-            {
-              id: 'usr_master_demo',
-              nome: 'Wesley Paranhos',
-              email: 'wesley@2oficialsjc.com.br',
-              role: 'master',
-              ativo: true,
-              created_at: new Date(Date.now() - 3600000 * 24 * 30).toISOString()
-            },
-            {
-              id: 'usr_op_demo',
-              nome: 'Equipe Financeira',
-              email: 'financeiro@2oficialsjc.com.br',
-              role: 'operador',
-              ativo: true,
-              created_at: new Date(Date.now() - 3600000 * 24 * 10).toISOString()
-            }
-          ];
-          localStorage.setItem('contadiaria_demo_profiles_v1', JSON.stringify(list));
-        }
-        return list;
+        return raw ? JSON.parse(raw) : [];
       }
+
+      const { data, error } = await this._client
+        .from('profiles')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.error('[AuthService] Erro ao listar perfis:', error);
+        throw new Error(error.message || 'Erro ao carregar lista de usuários.');
+      }
+
+      return (data || []).map((row) => ({
+        ...row,
+        nome: row.nome || row.name || (row.email ? row.email.split('@')[0] : 'Usuário'),
+        role: this.normalizeRole(row.role),
+        ativo: row.ativo !== false
+      }));
     }
 
     /**
-     * Atualiza dados de um perfil de usuário (nome, role, status)
+     * Atualiza dados de um perfil de usuário (Exclusivo Master)
      * @param {string} userId
      * @param {Object} data { nome, role, ativo }
      */
     async updateProfile(userId, { nome, role, ativo }) {
-      if (!this.isMaster()) {
+      if (!this.hasPermission('edit_users')) {
         throw new Error('Apenas o administrador Master pode atualizar dados de usuários.');
       }
 
       const cleanNome = String(nome || '').trim();
-      const cleanRole = role === 'master' ? 'master' : 'operador';
+      const normalizedRole = this.normalizeRole(role);
       const cleanAtivo = ativo !== false;
 
-      if (this.isLiveConfigured && this._client) {
-        const { data, error } = await this._client
-          .from('profiles')
-          .update({
-            nome: cleanNome,
-            role: cleanRole,
-            ativo: cleanAtivo
-          })
-          .eq('id', userId)
-          .select()
-          .single();
-
-        if (error) {
-          throw new Error(error.message || 'Erro ao atualizar perfil.');
-        }
-
-        // Se estiver atualizando o próprio usuário logado, reflete no currentProfile
-        if (this.currentUser && this.currentUser.id === userId) {
-          this.currentProfile = { ...this.currentProfile, nome: cleanNome, role: cleanRole, ativo: cleanAtivo };
-        }
-
-        return data;
-      } else {
+      if (!this.isLiveConfigured) {
         const raw = localStorage.getItem('contadiaria_demo_profiles_v1');
         const list = raw ? JSON.parse(raw) : [];
         const item = list.find((u) => u.id === userId);
         if (item) {
           item.nome = cleanNome;
-          item.role = cleanRole;
+          item.role = normalizedRole;
           item.ativo = cleanAtivo;
           localStorage.setItem('contadiaria_demo_profiles_v1', JSON.stringify(list));
         }
-        if (this.currentUser && this.currentUser.id === userId) {
-          this.currentProfile = { ...this.currentProfile, nome: cleanNome, role: cleanRole, ativo: cleanAtivo };
-        }
         return item;
       }
+
+      let res = await this._client
+        .from('profiles')
+        .update({
+          nome: cleanNome,
+          role: normalizedRole,
+          ativo: cleanAtivo,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', userId)
+        .select()
+        .single();
+
+      if (
+        res.error &&
+        String(res.error.message || '').includes('profiles_role_check') &&
+        normalizedRole === 'operator'
+      ) {
+        res = await this._client
+          .from('profiles')
+          .update({
+            nome: cleanNome,
+            role: 'operador',
+            ativo: cleanAtivo,
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', userId)
+          .select()
+          .single();
+      }
+
+      if (res.error) {
+        throw new Error(res.error.message || 'Erro ao atualizar perfil do usuário.');
+      }
+
+      if (this.currentUser && this.currentUser.id === userId) {
+        this.currentProfile = {
+          ...this.currentProfile,
+          nome: cleanNome,
+          role: normalizedRole,
+          ativo: cleanAtivo
+        };
+      }
+
+      return res.data;
     }
 
     /**
-     * Alterna o status ativo/inativo de um usuário
+     * Alterna o status ativo/inativo de um usuário (Exclusivo Master)
      * @param {string} userId
      * @param {boolean} novoAtivo
      */
     async toggleUserStatus(userId, novoAtivo) {
-      if (!this.isMaster()) {
+      if (!this.hasPermission('edit_users')) {
         throw new Error('Apenas o administrador Master pode alterar o status de acesso.');
       }
 
@@ -561,15 +665,7 @@
         throw new Error('Você não pode inativar seu próprio acesso Master.');
       }
 
-      if (this.isLiveConfigured && this._client) {
-        const { error } = await this._client
-          .from('profiles')
-          .update({ ativo: novoAtivo, updated_at: new Date().toISOString() })
-          .eq('id', userId);
-
-        if (error) throw new Error(error.message || 'Erro ao atualizar status do usuário.');
-        return true;
-      } else {
+      if (!this.isLiveConfigured) {
         const raw = localStorage.getItem('contadiaria_demo_profiles_v1');
         const list = raw ? JSON.parse(raw) : [];
         const item = list.find((u) => u.id === userId);
@@ -579,14 +675,24 @@
         }
         return true;
       }
+
+      const { error } = await this._client
+        .from('profiles')
+        .update({ ativo: novoAtivo, updated_at: new Date().toISOString() })
+        .eq('id', userId);
+
+      if (error) {
+        throw new Error(error.message || 'Erro ao atualizar status do usuário.');
+      }
+      return true;
     }
 
     /**
-     * Remove um usuário (Exclusivo Master)
+     * Remove um perfil de usuário (Exclusivo Master)
      * @param {string} userId
      */
     async deleteUser(userId) {
-      if (!this.isMaster()) {
+      if (!this.hasPermission('delete_users')) {
         throw new Error('Apenas o administrador Master pode excluir usuários.');
       }
 
@@ -594,25 +700,26 @@
         throw new Error('Você não pode excluir seu próprio usuário Master.');
       }
 
-      if (this.isLiveConfigured && this._client) {
-        const { error } = await this._client
-          .from('profiles')
-          .delete()
-          .eq('id', userId);
-
-        if (error) throw new Error(error.message || 'Erro ao remover usuário.');
-        return true;
-      } else {
+      if (!this.isLiveConfigured) {
         const raw = localStorage.getItem('contadiaria_demo_profiles_v1');
-        let list = raw ? JSON.parse(raw) : [];
-        list = list.filter((u) => u.id !== userId);
+        const list = (raw ? JSON.parse(raw) : []).filter((u) => u.id !== userId);
         localStorage.setItem('contadiaria_demo_profiles_v1', JSON.stringify(list));
         return true;
       }
+
+      const { error } = await this._client
+        .from('profiles')
+        .delete()
+        .eq('id', userId);
+
+      if (error) {
+        throw new Error(error.message || 'Erro ao remover usuário.');
+      }
+      return true;
     }
 
     /**
-     * Reenvia link de convite / definição de senha para um usuário já existente
+     * Reenvia link de convite / redefinição de senha
      * @param {string} email
      */
     async resendInviteLink(email) {
@@ -620,17 +727,52 @@
     }
 
     /**
-     * Verifica se o usuário atual é Master
+     * Verifica se o usuário autenticado possui uma permissão específica
+     * @param {string} permission
      * @returns {boolean}
      */
-    isMaster() {
-      if (!this.currentProfile) return false;
-      return this.currentProfile.role === 'master';
+    hasPermission(permission) {
+      if (!this.currentProfile || this.currentProfile.ativo === false) {
+        return false;
+      }
+      const role = this.normalizeRole(this.currentProfile.role);
+      const perms = ROLE_PERMISSIONS[role];
+      return Boolean(perms && perms.has(permission));
     }
 
     /**
-     * Retorna o perfil completo do usuário logado
+     * Verifica se o usuário autenticado tem papel Master
+     * @returns {boolean}
      */
+    isMaster() {
+      if (!this.currentProfile || this.currentProfile.ativo === false) return false;
+      return this.normalizeRole(this.currentProfile.role) === 'master';
+    }
+
+    /**
+     * Verifica se o usuário autenticado tem papel Operator
+     * @returns {boolean}
+     */
+    isOperator() {
+      if (!this.currentProfile || this.currentProfile.ativo === false) return false;
+      return this.normalizeRole(this.currentProfile.role) === 'operator';
+    }
+
+    /**
+     * Retorna o papel normalizado atual ('master' | 'operator' | null)
+     */
+    getRole() {
+      if (!this.currentProfile) return null;
+      return this.normalizeRole(this.currentProfile.role);
+    }
+
+    /**
+     * Verifica se há usuário autenticado ativo
+     */
+    isAuthenticated() {
+      return Boolean(this.currentUser && this.currentProfile && this.currentProfile.ativo !== false);
+    }
+
     getProfile() {
       return this.currentProfile;
     }

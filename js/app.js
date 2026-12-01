@@ -35,6 +35,7 @@
      */
     async init() {
       try {
+        this._bootstrappedUserId = null;
         this.loadSavedState();
         window.UIManager.init();
         this.bindEvents();
@@ -43,22 +44,14 @@
         // 1. Inicializa o serviço de autenticação com Supabase
         await window.AuthService.init({
           onAuthenticated: async (user, profile) => {
-            window.UIManager.hideAuthScreen();
-            window.UIManager.updateHeaderUserProfile(profile);
-            window.UIManager.applyRoleAccess(profile?.role);
-
-            // Carrega categorias, parâmetros e contas apenas APÓS autenticação confirmada
-            await window.StorageService.getCategories();
-            await window.StorageService.getHolidayParams();
-            await window.StorageService.getHolidays();
-            window.UIManager.populateSelectOptions();
-            this.restoreUIState();
-            await this.loadData(true);
+            await this._bootstrapAuthenticatedApp(user, profile);
           },
           onUnauthenticated: () => {
+            this._resetSessionState();
             window.UIManager.showLoginScreen();
           },
           onPasswordRecovery: (user) => {
+            this._resetSessionState();
             window.UIManager.showResetPasswordScreen();
             if (user?.email) {
               const emailInput = document.getElementById('reset-pass-email');
@@ -69,6 +62,40 @@
       } catch (err) {
         console.error('Falha na inicialização da aplicação:', err);
       }
+    }
+
+    /**
+     * Inicializa e carrega os dados protegidos exatamente uma vez por sessão autenticada
+     * @param {Object} user
+     * @param {Object} profile
+     */
+    async _bootstrapAuthenticatedApp(user, profile) {
+      const userId = user?.id || profile?.id || 'authenticated';
+      window.UIManager.hideAuthScreen();
+      window.UIManager.updateHeaderUserProfile(profile);
+      window.UIManager.applyRoleAccess(profile?.role);
+
+      if (this._bootstrappedUserId === userId) {
+        return;
+      }
+      this._bootstrappedUserId = userId;
+
+      // Carrega categorias, feriados, parâmetros e lançamentos do Supabase apenas APÓS autenticação
+      await window.StorageService.getCategories();
+      await window.StorageService.getHolidayParams();
+      await window.StorageService.getHolidays();
+      window.UIManager.populateSelectOptions();
+      this.restoreUIState();
+      await this.loadData(true);
+    }
+
+    /**
+     * Limpa estado em memória ao encerrar sessão (evita vazamento entre usuários)
+     */
+    _resetSessionState() {
+      this._bootstrappedUserId = null;
+      this.allBills = [];
+      this.filteredBills = [];
     }
 
     /**
@@ -924,15 +951,24 @@
 
       // 16. Ações: Limpar Todas as Despesas
       document.getElementById('sidebar-action-clear-all')?.addEventListener('click', async () => {
+        if (window.AuthService && !window.AuthService.hasPermission('clear_all_bills')) {
+          window.UIManager.showToast('Acesso restrito: apenas o administrador Master pode limpar todos os lançamentos.', 'warning');
+          return;
+        }
         const total = this.allBills.length;
         if (total === 0) {
           window.UIManager.showToast('Não há nenhuma despesa para remover.', 'info');
           return;
         }
         if (confirm(`Atenção: Tem certeza de que deseja remover todas as ${total} despesas cadastradas? Esta ação apagará permanentemente todos os lançamentos.`)) {
-          await window.StorageService.clearAll();
-          window.UIManager.showToast('Todas as despesas foram removidas com sucesso!', 'success');
-          await this.loadData();
+          try {
+            await window.StorageService.clearAll();
+            window.UIManager.showToast('Todas as despesas foram removidas com sucesso!', 'success');
+            await this.loadData();
+          } catch (err) {
+            console.error('Erro ao limpar despesas:', err);
+            window.UIManager.showToast(err.message || 'Erro ao limpar despesas.', 'error');
+          }
         }
       });
 
@@ -3230,16 +3266,14 @@
      */
     bindAuthEvents() {
       // 1. Alternância de visibilidade de senha (Login)
-      document.getElementById('btn-toggle-login-pass')?.addEventListener('click', () => {
+      document.getElementById('btn-toggle-login-pass')?.addEventListener('click', (e) => {
         const input = document.getElementById('login-password');
-        const icon = document.getElementById('login-pass-icon');
-        if (!input) return;
+        const toggleBtn = e.currentTarget;
+        if (!input || !toggleBtn) return;
         const isPass = input.type === 'password';
         input.type = isPass ? 'text' : 'password';
-        if (icon) {
-          icon.setAttribute('data-lucide', isPass ? 'eye-off' : 'eye');
-          if (window.lucide) window.lucide.createIcons();
-        }
+        toggleBtn.innerHTML = `<i data-lucide="${isPass ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
+        if (window.lucide) window.lucide.createIcons();
       });
 
       // 2. Submissão do Formulário de Login
@@ -3259,10 +3293,7 @@
         try {
           const { user, profile } = await window.AuthService.login(email, pass);
           window.UIManager.showToast(`Bem-vindo(a), ${profile?.nome || user.email}!`, 'success');
-          window.UIManager.hideAuthScreen();
-          window.UIManager.updateHeaderUserProfile(profile);
-          window.UIManager.applyRoleAccess(profile?.role);
-          await this.loadData(true);
+          await this._bootstrapAuthenticatedApp(user, profile);
         } catch (err) {
           if (alertBox && alertText) {
             alertText.textContent = err.message || 'Erro ao realizar login.';
@@ -3356,13 +3387,9 @@
         try {
           await window.AuthService.updatePassword(pass);
           window.UIManager.showToast('Senha criada com sucesso! Acessando o sistema...', 'success', 4000);
-          window.UIManager.hideAuthScreen();
+          const user = window.AuthService.getCurrentUser();
           const profile = window.AuthService.getCurrentProfile();
-          if (profile) {
-            window.UIManager.updateHeaderUserProfile(profile);
-            window.UIManager.applyRoleAccess(profile.role);
-          }
-          await this.loadData(true);
+          await this._bootstrapAuthenticatedApp(user, profile);
         } catch (err) {
           if (alertBox && alertText) {
             alertText.textContent = err.message || 'Erro ao definir nova senha.';
@@ -3381,6 +3408,7 @@
       document.getElementById('btn-header-logout')?.addEventListener('click', async () => {
         if (confirm('Deseja realmente sair do sistema de gestão financeira?')) {
           await window.AuthService.logout();
+          this._resetSessionState();
           window.UIManager.showToast('Sessão encerrada com segurança.', 'info');
           window.UIManager.showLoginScreen();
         }
