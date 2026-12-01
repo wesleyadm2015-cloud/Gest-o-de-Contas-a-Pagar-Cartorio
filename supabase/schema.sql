@@ -177,7 +177,7 @@ END;
 $$;
 
 -- Exclui o usuário completamente de public.profiles E de auth.users (apenas Master)
-CREATE OR REPLACE FUNCTION public.admin_delete_user(p_user_id UUID)
+CREATE OR REPLACE FUNCTION public.delete_user_by_master(target_user_id UUID)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -188,14 +188,26 @@ BEGIN
     RAISE EXCEPTION 'Acesso negado: apenas administradores Master podem excluir usuários.';
   END IF;
 
-  IF p_user_id = auth.uid() THEN
+  IF target_user_id = auth.uid() THEN
     RAISE EXCEPTION 'Você não pode excluir seu próprio usuário Master.';
   END IF;
 
-  DELETE FROM public.profiles WHERE id = p_user_id;
-  DELETE FROM auth.users WHERE id = p_user_id;
+  DELETE FROM public.profiles WHERE id = target_user_id;
+  DELETE FROM auth.users WHERE id = target_user_id;
 
   RETURN true;
+END;
+$$;
+
+-- Alias de compatibilidade
+CREATE OR REPLACE FUNCTION public.admin_delete_user(p_user_id UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
+BEGIN
+  RETURN public.delete_user_by_master(p_user_id);
 END;
 $$;
 
@@ -380,6 +392,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_master() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_active_user() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_update_user_profile(UUID, TEXT, TEXT, BOOLEAN) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_user_by_master(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_delete_user(UUID) TO authenticated;
 
 -- =============================================================================

@@ -2607,7 +2607,7 @@
         }
 
         return `
-          <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors" data-user-id="${user.id}">
+          <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors" data-user-id="${user.id || ''}" data-user-email="${userEmail}">
             <td class="py-2.5 px-3 whitespace-nowrap">
               <div class="flex items-center gap-2.5">
                 <div class="w-8 h-8 rounded-xl ${isMaster ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-sky-100 text-sky-800 border-sky-300'} font-bold flex items-center justify-center text-xs shrink-0 border">
@@ -2698,8 +2698,9 @@
                     ? `<button
                         type="button"
                         class="btn-delete-user p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-900/60 dark:text-rose-400 transition-all cursor-pointer"
-                        data-user-id="${user.id}"
+                        data-user-id="${user.id || ''}"
                         data-user-name="${userName}"
+                        data-user-email="${userEmail}"
                         title="Remover acesso do usuário"
                       >
                         <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>

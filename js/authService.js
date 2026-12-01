@@ -1005,53 +1005,62 @@
     }
 
     /**
-     * Remove um usuário completamente de public.profiles e auth.users (Exclusivo Master)
+     * Remove um usuário completamente do Supabase (auth.users + public.profiles)
+     * via RPC `delete_user_by_master` (Exclusivo Master)
      * @param {string} userId
+     * @param {string} [email='']
      */
-    async deleteUser(userId) {
+    async deleteUser(userId, email = '') {
       if (!this.hasPermission('delete_users')) {
         throw new Error('Apenas o administrador Master pode excluir usuários.');
       }
 
-      if (this.currentUser && this.currentUser.id === userId) {
+      if (!this.isLiveConfigured || !this._client) {
+        throw new Error('Conexão com o Supabase não configurada. Não é possível excluir o usuário.');
+      }
+
+      let targetUserId = String(userId || '').trim();
+      if (targetUserId === 'undefined' || targetUserId === 'null') {
+        targetUserId = '';
+      }
+
+      const cleanEmail = String(email || '').trim().toLowerCase();
+
+      // Se o userId não vier preenchido, busca o id na tabela profiles pelo e-mail antes de chamar a RPC
+      if (!targetUserId) {
+        if (!cleanEmail) {
+          throw new Error('ID e e-mail do usuário não informados para exclusão.');
+        }
+
+        const { data: profileRow, error: lookupError } = await this._client
+          .from('profiles')
+          .select('id')
+          .ilike('email', cleanEmail)
+          .maybeSingle();
+
+        if (lookupError) {
+          throw new Error(lookupError.message || 'Erro ao localizar o ID do usuário na tabela profiles.');
+        }
+
+        targetUserId = profileRow?.id ? String(profileRow.id).trim() : '';
+        if (!targetUserId) {
+          throw new Error(`Usuário com e-mail "${cleanEmail}" não encontrado na tabela profiles.`);
+        }
+      }
+
+      if (this.currentUser && this.currentUser.id === targetUserId) {
         throw new Error('Você não pode excluir seu próprio usuário Master.');
       }
 
-      if (!this.isLiveConfigured) {
-        const raw = localStorage.getItem('contadiaria_demo_profiles_v1');
-        const list = (raw ? JSON.parse(raw) : []).filter((u) => u.id !== userId);
-        localStorage.setItem('contadiaria_demo_profiles_v1', JSON.stringify(list));
-        return true;
-      }
-
-      // Tenta primeiro excluir via RPC (remove de public.profiles E de auth.users)
-      const rpcRes = await this._client.rpc('admin_delete_user', {
-        p_user_id: userId
+      // Exclui diretamente no Supabase via RPC delete_user_by_master
+      const { error } = await this._client.rpc('delete_user_by_master', {
+        target_user_id: targetUserId
       });
 
-      const isMissingRpc =
-        rpcRes.error &&
-        (String(rpcRes.error.code || '') === 'PGRST202' ||
-          String(rpcRes.error.code || '') === '42883' ||
-          String(rpcRes.error.message || '').toLowerCase().includes('could not find the function'));
-
-      if (!rpcRes.error) {
-        return true;
-      }
-
-      if (!isMissingRpc) {
-        throw new Error(rpcRes.error.message || 'Erro ao remover usuário no Supabase.');
-      }
-
-      // Fallback caso o script SQL ainda não tenha sido atualizado
-      const { error } = await this._client
-        .from('profiles')
-        .delete()
-        .eq('id', userId);
-
       if (error) {
-        throw new Error(error.message || 'Erro ao remover usuário.');
+        throw new Error(error.message || 'Erro ao excluir usuário no Supabase via delete_user_by_master.');
       }
+
       return true;
     }
 

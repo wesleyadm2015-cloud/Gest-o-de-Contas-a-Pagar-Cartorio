@@ -2177,22 +2177,36 @@
           return;
         }
 
-        // 4. Excluir Usuário
+        // 4. Excluir Usuário (via RPC delete_user_by_master no Supabase)
         if (deleteBtn) {
-          const userId = deleteBtn.dataset.userId || deleteBtn.getAttribute('data-user-id') || deleteBtn.closest('tr')?.dataset?.userId;
-          const userName = deleteBtn.dataset.userName || 'este usuário';
+          const rowEl = deleteBtn.closest('tr');
+          const userId =
+            deleteBtn.dataset.userId ||
+            deleteBtn.getAttribute('data-user-id') ||
+            rowEl?.dataset?.userId ||
+            '';
+          const userEmail =
+            deleteBtn.dataset.userEmail ||
+            deleteBtn.getAttribute('data-user-email') ||
+            rowEl?.dataset?.userEmail ||
+            '';
+          const userName = deleteBtn.dataset.userName || userEmail || 'este usuário';
 
-          if (confirm(`Tem certeza de que deseja remover o usuário "${userName}" do sistema?`)) {
+          if (confirm(`Tem certeza de que deseja remover permanentemente o usuário "${userName}" do Supabase?`)) {
+            deleteBtn.disabled = true;
             try {
-              if (window.AuthService) {
-                await window.AuthService.deleteUser(userId);
-              } else {
-                await window.StorageService.deleteUser(userId);
+              if (!window.AuthService) {
+                throw new Error('Serviço de autenticação do Supabase indisponível.');
               }
-              window.UIManager.showToast('Usuário removido com sucesso!', 'success');
-              await this.loadUsersAndRender();
+              await window.AuthService.deleteUser(userId, userEmail);
+              window.UIManager.showToast(`Usuário "${userName}" removido do Supabase com sucesso!`, 'success');
+              // Recarrega a lista de usuários diretamente do Supabase
+              await this.loadUsersAndRender(false);
             } catch (err) {
-              window.UIManager.showToast(err.message || 'Erro ao remover usuário.', 'error');
+              console.error('Erro ao excluir usuário no Supabase:', err);
+              window.UIManager.showToast(err.message || 'Erro ao remover usuário no Supabase.', 'error', 6000);
+            } finally {
+              deleteBtn.disabled = false;
             }
           }
           return;
