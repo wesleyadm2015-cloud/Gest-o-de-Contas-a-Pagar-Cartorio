@@ -429,13 +429,21 @@ END $$;
 INSERT INTO public.profiles (id, nome, email, role, ativo)
 SELECT
   id,
-  COALESCE(raw_user_meta_data->>'nome', split_part(email, '@', 1)),
+  CASE
+    WHEN lower(email) = 'wesleyadm2015@gmail.com' THEN 'Wesley Paranhos'
+    ELSE COALESCE(raw_user_meta_data->>'nome', split_part(email, '@', 1))
+  END,
   email,
   CASE WHEN lower(email) = 'wesleyadm2015@gmail.com' THEN 'master' ELSE 'operator' END,
   true
 FROM auth.users
 ON CONFLICT (id) DO UPDATE
 SET
+  nome = CASE
+    WHEN lower(EXCLUDED.email) = 'wesleyadm2015@gmail.com' AND (public.profiles.nome IS NULL OR lower(public.profiles.nome) IN ('', 'wesleyadm2015'))
+      THEN 'Wesley Paranhos'
+    ELSE public.profiles.nome
+  END,
   email = EXCLUDED.email,
   role = CASE WHEN lower(EXCLUDED.email) = 'wesleyadm2015@gmail.com' THEN 'master' ELSE public.profiles.role END,
   ativo = true,

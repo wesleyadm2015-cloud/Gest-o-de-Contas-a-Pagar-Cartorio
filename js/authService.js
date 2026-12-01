@@ -12,6 +12,10 @@
     'wesleyadm2015@gmail.com'
   ]);
 
+  const PRIMARY_MASTER_DEFAULT_NAMES = {
+    'wesleyadm2015@gmail.com': 'Wesley Paranhos'
+  };
+
   const ROLE_PERMISSIONS = {
     master: new Set([
       'view_bills',
@@ -417,9 +421,30 @@
         if (data) {
           const resolvedRole = isPrimaryMaster ? 'master' : this.normalizeRole(data.role);
           const mustChangePass = data.must_change_password === true;
+          const rowEmail = String(data.email || userEmail || '').trim().toLowerCase();
+          const emailPrefix = rowEmail.includes('@') ? rowEmail.split('@')[0] : '';
+          const rawStoredName = String(data.nome || data.full_name || data.name || '').trim();
+          const preferredMasterName = PRIMARY_MASTER_DEFAULT_NAMES[rowEmail] || '';
+          const shouldPromoteDefaultName = Boolean(
+            preferredMasterName &&
+            (!rawStoredName || rawStoredName.toLowerCase() === emailPrefix)
+          );
+          const resolvedName = shouldPromoteDefaultName
+            ? preferredMasterName
+            : (rawStoredName || emailPrefix || 'Usuário');
+
+          if (shouldPromoteDefaultName && this._client) {
+            this._client
+              .from('profiles')
+              .update({ nome: preferredMasterName, updated_at: new Date().toISOString() })
+              .eq('id', userId)
+              .then(() => {})
+              .catch(() => {});
+          }
+
           const normalized = {
             ...data,
-            nome: String(data.nome || data.full_name || data.name || '').trim() || (data.email ? data.email.split('@')[0] : 'Usuário'),
+            nome: resolvedName,
             role: resolvedRole,
             rawRole: data.role,
             ativo: isPrimaryMaster ? true : data.ativo !== false,
@@ -967,12 +992,22 @@
         throw new Error(error.message || 'Erro ao carregar lista de usuários.');
       }
 
-      return (data || []).map((row) => ({
-        ...row,
-        nome: String(row.nome || row.full_name || row.name || '').trim() || (row.email ? row.email.split('@')[0] : 'Usuário'),
-        role: this.normalizeRole(row.role),
-        ativo: row.ativo !== false
-      }));
+      return (data || []).map((row) => {
+        const rowEmail = String(row.email || '').trim().toLowerCase();
+        const emailPrefix = rowEmail.includes('@') ? rowEmail.split('@')[0] : '';
+        const rawStoredName = String(row.nome || row.full_name || row.name || '').trim();
+        const preferredMasterName = PRIMARY_MASTER_DEFAULT_NAMES[rowEmail] || '';
+        const resolvedName =
+          preferredMasterName && (!rawStoredName || rawStoredName.toLowerCase() === emailPrefix)
+            ? preferredMasterName
+            : (rawStoredName || emailPrefix || 'Usuário');
+        return {
+          ...row,
+          nome: resolvedName,
+          role: this.normalizeRole(row.role),
+          ativo: row.ativo !== false
+        };
+      });
     }
 
     /**
