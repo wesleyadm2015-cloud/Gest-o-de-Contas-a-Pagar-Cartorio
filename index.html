@@ -57,18 +57,75 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 
   <!-- Estilos Customizados -->
-  <link rel="stylesheet" href="./css/custom.css?v=20261130_auth" />
+  <link rel="stylesheet" href="./css/custom.css?v=20261130_smooth" />
+
+  <!-- Detecção síncrona pré-renderização: evita flash da tela de login ao dar F5 quando já autenticado -->
+  <script>
+    (function () {
+      try {
+        var hash = window.location.hash || '';
+        var search = window.location.search || '';
+        var isAuthCallback =
+          hash.indexOf('type=recovery') !== -1 ||
+          hash.indexOf('type=signup') !== -1 ||
+          hash.indexOf('type=invite') !== -1 ||
+          hash.indexOf('type=email') !== -1 ||
+          hash.indexOf('access_token=') !== -1 ||
+          search.indexOf('first_access=1') !== -1 ||
+          search.indexOf('code=') !== -1;
+
+        var hasStoredSession = false;
+        for (var i = 0; i < localStorage.length; i++) {
+          var key = localStorage.key(i);
+          if (key && ((key.indexOf('sb-') === 0 && key.indexOf('-auth-token') !== -1) || key === 'contadiaria_demo_auth_user')) {
+            var raw = localStorage.getItem(key);
+            if (raw && raw.length > 20 && raw.indexOf('access_token') !== -1) {
+              hasStoredSession = true;
+              break;
+            }
+            if (key === 'contadiaria_demo_auth_user' && raw) {
+              hasStoredSession = true;
+              break;
+            }
+          }
+        }
+
+        if (hasStoredSession || isAuthCallback) {
+          document.documentElement.classList.add('auth-state-booting');
+        } else {
+          document.documentElement.classList.add('auth-state-login');
+        }
+      } catch (e) {
+        document.documentElement.classList.add('auth-state-booting');
+      }
+    })();
+  </script>
 </head>
 <body class="bg-emerald-50/60 dark:bg-[#071912] text-slate-800 dark:text-slate-100 min-h-full flex flex-col font-sans antialiased transition-colors">
+
+  <!-- ========================================================================= -->
+  <!-- SPLASH LEVE DE RECARREGAMENTO (EXIBIDO NO F5 ENQUANTO SESSÃO É VALIDADA)  -->
+  <!-- ========================================================================= -->
+  <div id="auth-boot-splash" aria-hidden="true">
+    <div class="boot-splash-card">
+      <img
+        src="./assets/logo-2oficial.png"
+        alt="2º Oficial SJC"
+        class="boot-splash-logo"
+      />
+      <div class="boot-splash-spinner"></div>
+      <span class="boot-splash-text">Carregando sistema...</span>
+    </div>
+  </div>
 
   <!-- ========================================================================= -->
   <!-- TELA DE AUTENTICAÇÃO EM TELA CHEIA (BLOQUEIO TOTAL SEM LOGIN)            -->
   <!-- ========================================================================= -->
   <div
     id="auth-screen"
-    class="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-gradient-to-br from-emerald-950 via-[#072418] to-slate-950 backdrop-blur-xl overflow-y-auto"
+    class="hidden fixed inset-0 z-[999] flex items-center justify-center p-4 bg-gradient-to-br from-emerald-950 via-[#072418] to-slate-950 overflow-y-auto"
   >
-    <div class="w-full max-w-md bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-3xl shadow-2xl border border-emerald-400/20 p-6 sm:p-8 animate-auth-in my-auto relative">
+    <div class="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-emerald-400/20 p-6 sm:p-8 animate-auth-in my-auto relative">
       
       <!-- Cabeçalho Institucional do Cartório -->
       <div class="text-center mb-6">
@@ -100,7 +157,7 @@
           <span id="login-alert-text">Credenciais inválidas.</span>
         </div>
 
-        <form id="form-login" class="space-y-3.5">
+        <form id="form-login" method="post" autocomplete="on" class="space-y-3.5">
           <div>
             <label for="login-email" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
               <i data-lucide="mail" class="w-3.5 h-3.5 text-emerald-600"></i>
@@ -109,8 +166,11 @@
             <input
               type="email"
               id="login-email"
+              name="email"
               required
-              autocomplete="email"
+              autocomplete="username"
+              inputmode="email"
+              spellcheck="false"
               placeholder="exemplo@2oficialsjc.com.br"
               class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none transition-all"
             />
@@ -134,6 +194,7 @@
               <input
                 type="password"
                 id="login-password"
+                name="password"
                 required
                 autocomplete="current-password"
                 placeholder="••••••••"
@@ -142,6 +203,7 @@
               <button
                 type="button"
                 id="btn-toggle-login-pass"
+                tabindex="-1"
                 class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer p-0.5"
                 title="Mostrar/Ocultar Senha"
               >
@@ -182,7 +244,7 @@
           <span id="forgot-alert-text"></span>
         </div>
 
-        <form id="form-forgot-password" class="space-y-3.5">
+        <form id="form-forgot-password" autocomplete="on" class="space-y-3.5">
           <div>
             <label for="forgot-email" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
               <i data-lucide="mail" class="w-3.5 h-3.5 text-emerald-600"></i>
@@ -191,6 +253,8 @@
             <input
               type="email"
               id="forgot-email"
+              name="email"
+              autocomplete="email"
               required
               placeholder="exemplo@2oficialsjc.com.br"
               class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none"
@@ -219,21 +283,25 @@
         </div>
       </div>
 
-      <!-- VISTA 3: DEFINIR / CRIAR NOVA SENHA (DISPARADA PELO E-MAIL) -->
+      <!-- VISTA 3: ALTERAR SENHA PROVISÓRIA / CRIAR NOVA SENHA (VALIDAÇÃO DE E-MAIL OU RECUPERAÇÃO) -->
       <div id="view-reset-password" class="hidden space-y-4">
         <div class="text-center pb-2 border-b border-slate-100 dark:border-slate-800">
           <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 flex items-center justify-center mx-auto mb-2">
             <i data-lucide="shield-check" class="w-5 h-5"></i>
           </div>
-          <h3 class="text-sm font-bold text-slate-800 dark:text-slate-200">Criar Nova Senha de Acesso</h3>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400">Defina sua senha pessoal para ativar e desbloquear seu acesso</p>
+          <h3 id="reset-pass-title" class="text-sm font-bold text-slate-800 dark:text-slate-200">Alterar Senha Provisória</h3>
+          <p id="reset-pass-subtitle" class="text-[11px] text-slate-500 dark:text-slate-400">E-mail validado! Defina sua senha pessoal definitiva para acessar o sistema</p>
+          <div id="reset-pass-user-badge" class="hidden mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+            <i data-lucide="mail-check" class="w-3.5 h-3.5"></i>
+            <span id="reset-pass-user-email"></span>
+          </div>
         </div>
 
         <div id="reset-alert" class="hidden p-3 rounded-xl text-xs font-semibold flex items-center gap-2">
           <span id="reset-alert-text"></span>
         </div>
 
-        <form id="form-reset-password" class="space-y-3.5">
+        <form id="form-reset-password" autocomplete="on" class="space-y-3.5">
           <div>
             <label for="reset-new-password" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
               <i data-lucide="lock" class="w-3.5 h-3.5 text-emerald-600"></i>
@@ -242,6 +310,8 @@
             <input
               type="password"
               id="reset-new-password"
+              name="new-password"
+              autocomplete="new-password"
               required
               minlength="6"
               placeholder="Digite sua nova senha"
@@ -257,6 +327,8 @@
             <input
               type="password"
               id="reset-confirm-password"
+              name="confirm-password"
+              autocomplete="new-password"
               required
               minlength="6"
               placeholder="Repita sua nova senha"
@@ -334,6 +406,15 @@
               </span>
             </div>
           </div>
+          <button
+            type="button"
+            id="btn-header-users"
+            class="hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/80 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 text-xs font-bold transition-all shadow-2xs active:scale-95 cursor-pointer"
+            title="Abrir seção de criação e gestão de usuários (Exclusivo Master)"
+          >
+            <i data-lucide="users" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Usuários</span>
+          </button>
           <button
             type="button"
             id="btn-header-logout"
@@ -416,75 +497,75 @@
           <button
             type="button"
             id="sidebar-report-overview"
-            class="sidebar-nav-item w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300"
+            class="sidebar-nav-item w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 text-left"
             data-report="overview"
             title="Gráficos analíticos, balanço e cronograma"
           >
-            <i data-lucide="pie-chart" class="w-4 h-4 text-indigo-500"></i>
-            <span>Painel de Gráficos e Relatórios</span>
+            <i data-lucide="pie-chart" class="w-4 h-4 text-indigo-500 shrink-0"></i>
+            <span class="leading-snug">Painel de Gráficos e Relatórios</span>
           </button>
         </div>
 
         <!-- SEÇÃO 3: ADMINISTRAÇÃO & GESTÃO -->
         <div class="space-y-1 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-          <span class="text-[10px] uppercase font-bold text-slate-400 tracking-wider px-2 block mb-1">
+          <span class="text-[10px] uppercase font-bold text-slate-400 tracking-wider px-2 block mb-1.5">
             Administração & Gestão
           </span>
 
-          <!-- 1. Cadastro de Usuários -->
-          <button
-            type="button"
-            id="sidebar-btn-users"
-            class="sidebar-nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 transition-colors"
-            title="Cadastro e gestão de operadores, financeiro e administradores"
-          >
-            <div class="flex items-center gap-2">
-              <i data-lucide="users" class="w-4 h-4 text-emerald-600"></i>
-              <span>Cadastro de Usuários</span>
-            </div>
-            <span id="sidebar-count-users" class="text-[10px] font-bold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">0</span>
-          </button>
-
-          <!-- 2. Cadastro de Feriados -->
+          <!-- 1. Cadastro de Feriados -->
           <button
             type="button"
             id="sidebar-btn-holidays"
-            class="sidebar-nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 transition-colors"
+            class="sidebar-nav-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 transition-colors text-left"
             title="Feriados municipais de SJC, estaduais e nacionais do calendário cartorário"
           >
-            <div class="flex items-center gap-2">
-              <i data-lucide="calendar-days" class="w-4 h-4 text-amber-500"></i>
-              <span>Cadastro de Feriados</span>
+            <div class="flex items-center gap-2.5 min-w-0">
+              <i data-lucide="calendar-days" class="w-4 h-4 text-amber-500 shrink-0"></i>
+              <span class="leading-snug">Cadastro de Feriados</span>
             </div>
-            <span id="sidebar-count-holidays" class="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">0</span>
+            <span id="sidebar-count-holidays" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 shrink-0 min-w-[22px] text-center">0</span>
           </button>
 
-          <!-- 3. Gerenciador de Despesas Fixas -->
+          <!-- 2. Gerenciador de Despesas Fixas -->
           <button
             type="button"
             id="sidebar-btn-expense-manager"
-            class="sidebar-nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            class="sidebar-nav-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 transition-colors cursor-pointer text-left"
             title="Gerenciador de Despesas Fixas: cadastrar, editar, controlar e excluir despesas fixas recorrentes"
           >
-            <div class="flex items-center gap-2">
-              <i data-lucide="pin" class="w-4 h-4 text-emerald-600"></i>
-              <span>Gerenciador de Despesas Fixas</span>
+            <div class="flex items-center gap-2.5 min-w-0">
+              <i data-lucide="pin" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+              <span class="leading-snug">Gerenciador de Despesas Fixas</span>
             </div>
-            <span id="sidebar-count-expense-manager" class="text-[10px] font-bold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">0</span>
+            <span id="sidebar-count-expense-manager" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 shrink-0 min-w-[22px] text-center">0</span>
           </button>
 
-          <!-- 4. Gerenciar Categorias -->
+          <!-- 3. Gerenciar Categorias -->
           <button
             type="button"
             id="sidebar-btn-manage-categories"
-            class="sidebar-nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            class="sidebar-nav-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 transition-colors cursor-pointer text-left"
             title="Gerenciar e personalizar categorias de despesas do cartório"
           >
-            <div class="flex items-center gap-2">
-              <i data-lucide="tags" class="w-4 h-4 text-emerald-600"></i>
-              <span>Gerenciar Categorias</span>
+            <div class="flex items-center gap-2.5 min-w-0">
+              <i data-lucide="tags" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+              <span class="leading-snug">Gerenciar Categorias</span>
             </div>
-            <span id="sidebar-count-categories" class="text-[10px] font-bold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">0</span>
+            <span id="sidebar-count-categories" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 shrink-0 min-w-[22px] text-center">0</span>
+          </button>
+
+          <!-- 4. Criação e Gestão de Usuários (Exclusivo Master) -->
+          <button
+            type="button"
+            id="sidebar-btn-users"
+            class="hidden sidebar-nav-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 transition-colors cursor-pointer text-left"
+            title="Criar usuários, definir senhas, enviar convites e gerenciar permissões (Master vs Operador)"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <i data-lucide="users" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+              <span class="leading-snug">Criação e Gestão de Usuários</span>
+            </div>
+            <span id="sidebar-count-users" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 shrink-0 min-w-[22px] text-center">0</span>
           </button>
         </div>
 
@@ -566,7 +647,7 @@
     </div>
 
     <!-- 3. DASHBOARD / RESUMO FINANCEIRO (KPIS COMPACTOS + BARRA INTEGRADA) -->
-    <section class="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2.5">
+    <section id="kpi-section" class="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2.5">
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
         
         <!-- KPI 1: Total Aguardando Pagamento -->
@@ -1049,7 +1130,7 @@
     </div>
 
     <!-- ========================================================================= -->
-    <!-- VIEW 3: CADASTRO & GESTÃO DE USUÁRIOS (PÁGINA DEDICADA)                   -->
+    <!-- VIEW 3: CRIAÇÃO & GESTÃO DE USUÁRIOS (PÁGINA DEDICADA - EXCLUSIVO MASTER) -->
     <!-- ========================================================================= -->
     <div id="view-usuarios" class="hidden space-y-3">
       <!-- Cabeçalho da Página com Navegação -->
@@ -1059,18 +1140,27 @@
             <i data-lucide="users" class="w-5 h-5"></i>
           </div>
           <div>
-            <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <span>Cadastro & Gestão de Usuários</span>
-              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                Acessos & Funções
+            <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+              <span>Criação & Gestão de Usuários</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                Supabase Auth • Exclusivo Master
               </span>
             </h3>
             <p class="text-xs text-slate-500 dark:text-slate-400">
-              Controle de operadores, financeiro e administradores do 2º Oficial de Imóveis de SJC
+              Crie acessos, defina senhas ou envie convites por e-mail e controle permissões (Master vs Operador)
             </p>
           </div>
         </div>
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex items-center gap-2 shrink-0 flex-wrap">
+          <button
+            type="button"
+            id="btn-refresh-users"
+            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-xs font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-all cursor-pointer shadow-2xs active:scale-95"
+            title="Sincronizar lista de usuários diretamente do Supabase"
+          >
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span>Atualizar</span>
+          </button>
           <button
             type="button"
             class="btn-nav-back-contas inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-slate-700 hover:text-emerald-700 transition-all cursor-pointer shadow-2xs active:scale-95"
@@ -1081,24 +1171,83 @@
         </div>
       </div>
 
+      <!-- KPIs de Gestão de Acessos -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div class="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs">
+          <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <span>Total de Usuários</span>
+            <i data-lucide="users" class="w-3.5 h-3.5 text-slate-400"></i>
+          </div>
+          <div id="users-kpi-total" class="text-xl font-black text-slate-900 dark:text-white tabular-nums mt-1">0</div>
+          <span class="text-[10px] text-slate-400">Perfis sincronizados</span>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 p-3 rounded-xl border border-emerald-200/80 dark:border-emerald-900/50 shadow-2xs">
+          <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+            <span>Acessos Ativos</span>
+            <i data-lucide="user-check" class="w-3.5 h-3.5 text-emerald-600"></i>
+          </div>
+          <div id="users-kpi-active" class="text-xl font-black text-emerald-700 dark:text-emerald-300 tabular-nums mt-1">0</div>
+          <span class="text-[10px] text-slate-400" id="users-kpi-inactive-note">0 inativos</span>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 p-3 rounded-xl border border-emerald-200/80 dark:border-emerald-900/50 shadow-2xs">
+          <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+            <span>Administradores Master</span>
+            <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-600"></i>
+          </div>
+          <div id="users-kpi-masters" class="text-xl font-black text-slate-900 dark:text-white tabular-nums mt-1">0</div>
+          <span class="text-[10px] text-slate-400">Controle total</span>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 p-3 rounded-xl border border-sky-200/80 dark:border-sky-900/50 shadow-2xs">
+          <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-400">
+            <span>Operadores</span>
+            <i data-lucide="user" class="w-3.5 h-3.5 text-sky-600"></i>
+          </div>
+          <div id="users-kpi-operators" class="text-xl font-black text-slate-900 dark:text-white tabular-nums mt-1">0</div>
+          <span class="text-[10px] text-slate-400">Acesso operacional</span>
+        </div>
+      </div>
+
       <!-- Conteúdo Principal da Página -->
-      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4">
-        <!-- Formulário de Usuário (Novo / Convidar) -->
-        <div class="p-3.5 sm:p-4 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-900/40">
-          <div class="flex items-center justify-between mb-3">
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-2xs space-y-5">
+        <!-- Formulário de Criação de Usuário (Senha Direta ou Convite por E-mail) -->
+        <div class="p-4 sm:p-5 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-900/40 space-y-3.5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-emerald-100 dark:border-emerald-900/40">
             <h4 class="text-xs font-bold text-emerald-900 dark:text-emerald-300 uppercase tracking-wider flex items-center gap-1.5" id="user-form-title">
-              <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
-              <span>Convidar / Cadastrar Novo Usuário</span>
+              <i data-lucide="user-plus" class="w-4 h-4"></i>
+              <span>Criar Novo Usuário</span>
             </h4>
-            <span class="text-[11px] text-slate-500 dark:text-slate-400">
-              Disparo automático de link para definição de senha
-            </span>
+
+            <!-- Alternador de Modo de Criação -->
+            <div class="inline-flex items-center p-0.5 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 shadow-2xs self-start sm:self-auto">
+              <button
+                type="button"
+                id="btn-user-mode-password"
+                data-mode="password"
+                class="user-creation-mode-btn px-2.5 py-1 rounded-md text-[11px] font-bold bg-emerald-600 text-white shadow-2xs transition-all cursor-pointer flex items-center gap-1"
+              >
+                <i data-lucide="key-round" class="w-3 h-3"></i>
+                <span>Definir Senha Inicial</span>
+              </button>
+              <button
+                type="button"
+                id="btn-user-mode-invite"
+                data-mode="invite"
+                class="user-creation-mode-btn px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-emerald-700 transition-all cursor-pointer flex items-center gap-1"
+              >
+                <i data-lucide="mail" class="w-3 h-3"></i>
+                <span>Convite por E-mail</span>
+              </button>
+            </div>
           </div>
 
-          <form id="user-form" class="space-y-3">
+          <form id="user-form" class="space-y-3.5">
             <input type="hidden" id="user-id" />
+            <input type="hidden" id="user-creation-mode" value="password" />
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
                 <label for="user-name" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                   Nome Completo *
@@ -1107,21 +1256,21 @@
                   type="text"
                   id="user-name"
                   required
-                  placeholder="Ex: João da Silva"
-                  class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:ring-1 focus:ring-emerald-500"
+                  placeholder="Ex: Maria Oliveira"
+                  class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                 />
               </div>
 
               <div>
                 <label for="user-email" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  E-mail Institucional *
+                  E-mail Corporativo *
                 </label>
                 <input
                   type="email"
                   id="user-email"
                   required
-                  placeholder="Ex: joao@cartorio2.com.br"
-                  class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:ring-1 focus:ring-emerald-500"
+                  placeholder="Ex: maria@2oficialsjc.com.br"
+                  class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                 />
               </div>
 
@@ -1131,47 +1280,146 @@
                 </label>
                 <select
                   id="user-role"
-                  class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+                  class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:outline-none cursor-pointer"
                 >
-                  <option value="operador" selected>Operador (Acesso às Contas)</option>
+                  <option value="operator" selected>Operador (Acesso às Contas)</option>
                   <option value="master">Master (Administrador Geral)</option>
                 </select>
               </div>
+
+              <div id="user-password-group">
+                <div class="flex items-center justify-between mb-1">
+                  <label for="user-password" class="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                    Senha Inicial *
+                  </label>
+                  <button
+                    type="button"
+                    id="btn-generate-user-pass"
+                    class="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer flex items-center gap-0.5"
+                    title="Gerar senha segura automaticamente"
+                  >
+                    <i data-lucide="sparkles" class="w-3 h-3"></i>
+                    <span>Gerar senha</span>
+                  </button>
+                </div>
+                <div class="relative">
+                  <input
+                    type="text"
+                    id="user-password"
+                    minlength="6"
+                    placeholder="Mínimo 6 caracteres"
+                    autocomplete="new-password"
+                    class="w-full pl-3 pr-9 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    id="btn-toggle-new-user-pass"
+                    class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                    title="Mostrar/ocultar senha"
+                  >
+                    <i data-lucide="eye-off" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+              </div>
             </div>
 
-            <div class="flex flex-col sm:flex-row items-center justify-between gap-2 pt-1 border-t border-emerald-100 dark:border-emerald-900/30">
-              <p class="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-2.5 pt-2 border-t border-emerald-100 dark:border-emerald-900/30">
+              <p id="user-creation-helper-text" class="text-[11px] text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
                 <i data-lucide="info" class="w-3.5 h-3.5 text-emerald-600 shrink-0"></i>
-                <span>O convidado receberá um e-mail oficial do Supabase para criar sua senha de acesso.</span>
+                <span>Cria a conta imediatamente no Supabase com a senha inicial informada. Você poderá copiar e entregar o acesso ao usuário.</span>
               </p>
               <button
                 type="submit"
                 id="btn-submit-user"
-                class="w-full sm:w-auto px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+                class="w-full sm:w-auto px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 shrink-0"
               >
-                <i data-lucide="send" class="w-3.5 h-3.5"></i>
-                <span id="btn-submit-user-text">Cadastrar e Enviar Convite</span>
+                <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
+                <span id="btn-submit-user-text">Criar Usuário</span>
               </button>
             </div>
           </form>
+
+          <!-- Banner de Credenciais Recém-Criadas (Para Cópia Rápida) -->
+          <div id="user-created-credentials-banner" class="hidden p-3 rounded-xl bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 shadow-xs">
+            <div class="text-xs text-slate-700 dark:text-slate-200 space-y-0.5">
+              <div class="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600"></i>
+                <span>Usuário criado! Credenciais de acesso:</span>
+              </div>
+              <div class="text-[11px] font-mono text-slate-600 dark:text-slate-300">
+                E-mail: <strong id="created-cred-email"></strong> &nbsp;|&nbsp; Senha: <strong id="created-cred-pass"></strong>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                id="btn-copy-created-creds"
+                class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer active:scale-95"
+              >
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                <span>Copiar Acesso</span>
+              </button>
+              <button
+                type="button"
+                id="btn-dismiss-created-creds"
+                class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                title="Fechar aviso"
+              >
+                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
         </div>
 
-        <!-- Lista de Usuários Cadastrados -->
-        <div class="space-y-2">
-          <div class="flex items-center justify-between">
-            <h4 class="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
-              <i data-lucide="list" class="w-3.5 h-3.5 text-emerald-600"></i>
-              <span>Usuários Cadastrados no Sistema</span>
-            </h4>
-            <span id="users-total-count-badge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-              0 usuários
-            </span>
+        <!-- Lista de Usuários Cadastrados com Busca e Filtros -->
+        <div class="space-y-3">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+            <div class="flex items-center gap-2">
+              <h4 class="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+                <i data-lucide="list" class="w-3.5 h-3.5 text-emerald-600"></i>
+                <span>Usuários Cadastrados no Sistema</span>
+              </h4>
+              <span id="users-total-count-badge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                0 usuários
+              </span>
+            </div>
+
+            <!-- Barra de Pesquisa e Filtros -->
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <div class="relative min-w-[190px] flex-1 sm:flex-initial">
+                <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input
+                  type="text"
+                  id="users-search-input"
+                  placeholder="Buscar por nome ou e-mail..."
+                  class="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              <select
+                id="users-filter-role"
+                class="py-1.5 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+              >
+                <option value="todos">Perfil: Todos</option>
+                <option value="master">Perfil: Master</option>
+                <option value="operator">Perfil: Operador</option>
+              </select>
+
+              <select
+                id="users-filter-status"
+                class="py-1.5 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+              >
+                <option value="todos">Status: Todos</option>
+                <option value="ativo">Status: Ativos</option>
+                <option value="inativo">Status: Inativos</option>
+              </select>
+            </div>
           </div>
 
           <div class="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs">
-            <div class="overflow-x-auto max-h-96">
+            <div class="overflow-x-auto max-h-[420px]">
               <table class="w-full text-xs text-left" id="users-table">
-                <thead class="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 sticky top-0">
+                <thead class="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 sticky top-0 z-10">
                   <tr>
                     <th class="py-2.5 px-3 font-semibold">Usuário</th>
                     <th class="py-2.5 px-3 font-semibold">Perfil / Nível de Acesso</th>
@@ -1185,6 +1433,28 @@
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+
+        <!-- Matriz de Permissões (Master vs Operador) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div class="p-3 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/70 dark:border-emerald-900/40 text-xs space-y-1">
+            <div class="font-bold text-emerald-900 dark:text-emerald-300 flex items-center gap-1.5">
+              <i data-lucide="shield-check" class="w-4 h-4 text-emerald-600"></i>
+              <span>Master (Administrador Geral)</span>
+            </div>
+            <p class="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+              Acesso total às contas a pagar, relatórios, limpeza geral e acesso exclusivo à criação, edição, ativação/inativação e remoção de usuários.
+            </p>
+          </div>
+          <div class="p-3 rounded-xl bg-sky-50/50 dark:bg-sky-950/20 border border-sky-200/70 dark:border-sky-900/40 text-xs space-y-1">
+            <div class="font-bold text-sky-900 dark:text-sky-300 flex items-center gap-1.5">
+              <i data-lucide="user" class="w-4 h-4 text-sky-600"></i>
+              <span>Operador (Usuário Comum)</span>
+            </div>
+            <p class="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+              Pode cadastrar, editar, quitar, excluir despesas e baixar relatórios em PDF normalmente, sem acesso ao gerenciamento de usuários.
+            </p>
           </div>
         </div>
       </div>
@@ -2454,16 +2724,19 @@
 
         <!-- E-mail / Login Institucional -->
         <div>
-          <label for="modal-edit-user-email" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
-            <i data-lucide="mail" class="w-3.5 h-3.5 text-emerald-600"></i>
-            <span>E-mail / Login *</span>
+          <label for="modal-edit-user-email" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between">
+            <span class="flex items-center gap-1.5">
+              <i data-lucide="mail" class="w-3.5 h-3.5 text-emerald-600"></i>
+              <span>E-mail / Login</span>
+            </span>
+            <span class="text-[10px] font-medium text-slate-400">Vinculado ao Supabase Auth</span>
           </label>
           <input
             type="email"
             id="modal-edit-user-email"
-            required
+            readonly
             placeholder="Ex: wesley@2oficialsjc.com.br"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white font-medium focus:ring-1 focus:ring-emerald-500 focus:outline-none placeholder-slate-400"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-sm text-slate-500 dark:text-slate-400 font-medium cursor-not-allowed focus:outline-none"
           />
         </div>
 
@@ -2478,7 +2751,7 @@
               id="modal-edit-user-role"
               class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
             >
-              <option value="operador">Operador (Acesso às Contas)</option>
+              <option value="operator">Operador (Acesso às Contas)</option>
               <option value="master">Master (Administrador Geral)</option>
             </select>
           </div>
@@ -2724,16 +2997,16 @@
   <!-- ========================================================================= -->
   <!-- SCRIPTS DA APLICAÇÃO (CARREGADOS NA ORDEM DE DEPENDÊNCIA)                 -->
   <!-- ========================================================================= -->
-  <script src="./js/supabaseConfig.js?v=20261130_supa"></script>
-  <script src="./js/authService.js?v=20261130_supa"></script>
-  <script src="./js/config.js?v=20261130_supa"></script>
-  <script src="./js/mockData.js?v=20261130_supa"></script>
-  <script src="./js/storage.js?v=20261130_supa"></script>
-  <script src="./js/billService.js?v=20261130_supa"></script>
-  <script src="./js/chartService.js?v=20261130_supa"></script>
-  <script src="./js/exportService.js?v=20261130_supa"></script>
-  <script src="./js/ui.js?v=20261130_supa"></script>
-  <script src="./js/app.js?v=20261130_supa"></script>
+  <script src="./js/supabaseConfig.js?v=20261130_smooth"></script>
+  <script src="./js/authService.js?v=20261130_smooth"></script>
+  <script src="./js/config.js?v=20261130_smooth"></script>
+  <script src="./js/mockData.js?v=20261130_smooth"></script>
+  <script src="./js/storage.js?v=20261130_smooth"></script>
+  <script src="./js/billService.js?v=20261130_smooth"></script>
+  <script src="./js/chartService.js?v=20261130_smooth"></script>
+  <script src="./js/exportService.js?v=20261130_smooth"></script>
+  <script src="./js/ui.js?v=20261130_smooth"></script>
+  <script src="./js/app.js?v=20261130_smooth"></script>
 
 </body>
 </html>

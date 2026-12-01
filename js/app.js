@@ -28,6 +28,12 @@
       };
       this.activeTab = 'contas'; // 'contas' | 'relatorios'
       this.activeSidebarId = 'sidebar-nav-all';
+      this.allUsers = [];
+      this.userFilters = {
+        search: '',
+        role: 'todos',
+        status: 'todos'
+      };
     }
 
     /**
@@ -50,13 +56,10 @@
             this._resetSessionState();
             window.UIManager.showLoginScreen();
           },
-          onPasswordRecovery: (user) => {
+          onPasswordRecovery: (user, meta = {}) => {
             this._resetSessionState();
-            window.UIManager.showResetPasswordScreen();
-            if (user?.email) {
-              const emailInput = document.getElementById('reset-pass-email');
-              if (emailInput) emailInput.value = user.email;
-            }
+            const isFirstAccess = Boolean(meta?.isFirstAccess || window.AuthService?.needsPasswordChange(user));
+            window.UIManager.showResetPasswordScreen(user, isFirstAccess);
           }
         });
       } catch (err) {
@@ -71,21 +74,38 @@
      */
     async _bootstrapAuthenticatedApp(user, profile) {
       const userId = user?.id || profile?.id || 'authenticated';
-      window.UIManager.hideAuthScreen();
       window.UIManager.updateHeaderUserProfile(profile);
       window.UIManager.applyRoleAccess(profile?.role);
 
       if (this._bootstrappedUserId === userId) {
+        window.UIManager.hideAuthScreen();
         return;
       }
       this._bootstrappedUserId = userId;
 
-      // Carrega categorias, feriados, parâmetros e lançamentos do Supabase apenas APÓS autenticação
-      await window.StorageService.getCategories();
-      await window.StorageService.getHolidayParams();
-      await window.StorageService.getHolidays();
+      // Carrega configurações locais em paralelo (instantâneo)
+      await Promise.all([
+        window.StorageService.getCategories(),
+        window.StorageService.getHolidayParams(),
+        window.StorageService.getHolidays()
+      ]);
+
       window.UIManager.populateSelectOptions();
       this.restoreUIState();
+
+      // Pré-renderização instantânea a partir do cache local (evita tela vazia no F5)
+      if (typeof window.StorageService._getStoredBills === 'function') {
+        const cachedBills = window.StorageService._getStoredBills();
+        if (Array.isArray(cachedBills) && cachedBills.length > 0) {
+          this.allBills = cachedBills;
+          this.applyFiltersAndRender();
+        }
+      }
+
+      // Desbloqueia a interface com transição suave assim que o layout já está montado
+      window.UIManager.hideAuthScreen();
+
+      // Sincroniza dados atualizados diretamente do Supabase
       await this.loadData(true);
     }
 
@@ -96,6 +116,65 @@
       this._bootstrappedUserId = null;
       this.allBills = [];
       this.filteredBills = [];
+      this.allUsers = [];
+      this.userFilters = { search: '', role: 'todos', status: 'todos' };
+    }
+
+    /**
+     * Carrega a lista atualizada de usuários do Supabase e renderiza KPIs + Tabela
+     * @param {boolean} showSuccessToast
+     */
+    async loadUsersAndRender(showSuccessToast = false) {
+      if (window.AuthService && !window.AuthService.isMaster()) {
+        return;
+      }
+
+      try {
+        const users = window.AuthService
+          ? await window.AuthService.listUsers()
+          : await window.StorageService.getUsers();
+        this.allUsers = Array.isArray(users) ? users : [];
+        this.applyUserFiltersAndRender();
+        this.updateAdminSidebarBadges();
+        if (showSuccessToast) {
+          window.UIManager.showToast('Lista de usuários atualizada com o Supabase!', 'success');
+        }
+      } catch (err) {
+        console.error('Erro ao carregar usuários:', err);
+        window.UIManager.showToast(err.message || 'Erro ao carregar usuários do Supabase.', 'error');
+      }
+    }
+
+    /**
+     * Aplica busca e filtros locais sobre a lista de usuários carregada do Supabase
+     */
+    applyUserFiltersAndRender() {
+      const search = String(this.userFilters?.search || '').trim().toLowerCase();
+      const roleFilter = this.userFilters?.role || 'todos';
+      const statusFilter = this.userFilters?.status || 'todos';
+
+      const filtered = (this.allUsers || []).filter((u) => {
+        const nome = String(u.nome || u.name || '').toLowerCase();
+        const email = String(u.email || '').toLowerCase();
+        const role = (u.role === 'master' || u.role === 'admin') ? 'master' : 'operator';
+        const isAtivo = u.ativo !== false && u.status !== 'inativo';
+
+        if (search && !nome.includes(search) && !email.includes(search)) {
+          return false;
+        }
+        if (roleFilter !== 'todos' && role !== roleFilter) {
+          return false;
+        }
+        if (statusFilter === 'ativo' && !isAtivo) {
+          return false;
+        }
+        if (statusFilter === 'inativo' && isAtivo) {
+          return false;
+        }
+        return true;
+      });
+
+      window.UIManager.renderUsersList(filtered, this.allUsers);
     }
 
     /**
@@ -262,12 +341,21 @@
         this.allBills = await window.StorageService.getAll();
         this.applyFiltersAndRender();
         this.updateAdminSidebarBadges();
+
+        if (window.StorageService.lastSupabaseError && isInitial) {
+          window.UIManager.showToast(window.StorageService.lastSupabaseError, 'warning', 7000);
+        }
+
         if (isInitial) {
           this.checkDailyAlertPopup();
         }
       } catch (err) {
         console.error('Falha ao carregar contas:', err);
-        window.UIManager.showToast('Erro ao carregar dados do armazenamento.', 'error');
+        this.allBills = [];
+        this.applyFiltersAndRender();
+        this.updateAdminSidebarBadges();
+        const detail = err && err.message ? err.message : 'Erro ao carregar dados do armazenamento.';
+        window.UIManager.showToast(detail, 'error', 6500);
       }
     }
 
@@ -472,22 +560,8 @@
         }
 
         this.activeSidebarId = 'sidebar-btn-users';
-        if (window.AuthService) {
-          window.AuthService.listUsers().then((users) => {
-            window.UIManager.renderUsersList(users);
-            window.UIManager.resetUserForm();
-          }).catch(() => {
-            window.StorageService.getUsers().then((users) => {
-              window.UIManager.renderUsersList(users);
-              window.UIManager.resetUserForm();
-            });
-          });
-        } else {
-          window.StorageService.getUsers().then((users) => {
-            window.UIManager.renderUsersList(users);
-            window.UIManager.resetUserForm();
-          });
-        }
+        window.UIManager.resetUserForm();
+        this.loadUsersAndRender();
       } else if (tabName === 'feriados') {
         this.activeSidebarId = 'sidebar-btn-holidays';
         const yearSelect = document.getElementById('holiday-filter-year');
@@ -1806,10 +1880,18 @@
       });
 
       // =========================================================================
-      // EVENTOS: 1. CADASTRO DE USUÁRIOS (PÁGINA DEDICADA)
+      // EVENTOS: 1. CRIAÇÃO E GESTÃO DE USUÁRIOS (PÁGINA DEDICADA - MASTER)
       // =========================================================================
       document.getElementById('sidebar-btn-users')?.addEventListener('click', () => {
         this.switchTab('usuarios');
+      });
+
+      document.getElementById('btn-header-users')?.addEventListener('click', () => {
+        this.switchTab('usuarios');
+      });
+
+      document.getElementById('btn-refresh-users')?.addEventListener('click', async () => {
+        await this.loadUsersAndRender(true);
       });
 
       document.getElementById('btn-close-users-modal')?.addEventListener('click', () => {
@@ -1822,16 +1904,90 @@
         window.UIManager.resetUserForm();
       });
 
+      // Alternador de modo de criação: Senha Inicial vs Convite por E-mail
+      document.querySelectorAll('.user-creation-mode-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.mode || 'password';
+          window.UIManager.setUserCreationMode(mode);
+        });
+      });
+
+      // Gerador automático de senha segura para novo usuário
+      document.getElementById('btn-generate-user-pass')?.addEventListener('click', () => {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#';
+        let generated = 'Cart';
+        for (let i = 0; i < 6; i++) {
+          generated += chars.charAt(Math.floor(Math.random() * chars.length));
+        }
+        const passInput = document.getElementById('user-password');
+        if (passInput) {
+          passInput.type = 'text';
+          passInput.value = generated;
+          passInput.focus();
+          passInput.select();
+        }
+        window.UIManager.showToast('Senha segura gerada automaticamente!', 'info', 2200);
+      });
+
+      // Mostrar/ocultar senha inicial no formulário de criação
+      document.getElementById('btn-toggle-new-user-pass')?.addEventListener('click', (e) => {
+        const passInput = document.getElementById('user-password');
+        const toggleBtn = e.currentTarget;
+        if (!passInput || !toggleBtn) return;
+        const isText = passInput.type === 'text';
+        passInput.type = isText ? 'password' : 'text';
+        toggleBtn.innerHTML = `<i data-lucide="${isText ? 'eye' : 'eye-off'}" class="w-3.5 h-3.5"></i>`;
+        if (window.lucide) window.lucide.createIcons();
+      });
+
+      // Copiar credenciais recém-criadas
+      document.getElementById('btn-copy-created-creds')?.addEventListener('click', async () => {
+        const banner = document.getElementById('user-created-credentials-banner');
+        const email = banner?.dataset?.email || '';
+        const password = banner?.dataset?.password || '';
+        const text = `Acesso ao Sistema de Contas a Pagar - 2º Oficial SJC\nLink: ${window.location.origin + window.location.pathname}\nE-mail: ${email}\nSenha inicial: ${password}`;
+        const ok = await window.ExportService.copyToClipboard(text);
+        if (ok) {
+          window.UIManager.showToast('Credenciais copiadas para a área de transferência!', 'success');
+        } else {
+          window.UIManager.showToast('Não foi possível copiar as credenciais.', 'error');
+        }
+      });
+
+      document.getElementById('btn-dismiss-created-creds')?.addEventListener('click', () => {
+        window.UIManager.hideCreatedUserCredentials();
+      });
+
+      // Filtros e busca na tabela de usuários
+      document.getElementById('users-search-input')?.addEventListener('input', (e) => {
+        this.userFilters.search = e.target.value || '';
+        this.applyUserFiltersAndRender();
+      });
+
+      document.getElementById('users-filter-role')?.addEventListener('change', (e) => {
+        this.userFilters.role = e.target.value || 'todos';
+        this.applyUserFiltersAndRender();
+      });
+
+      document.getElementById('users-filter-status')?.addEventListener('change', (e) => {
+        this.userFilters.status = e.target.value || 'todos';
+        this.applyUserFiltersAndRender();
+      });
+
+      // Submissão do formulário de criação de usuário (Senha Direta ou Convite)
       document.getElementById('user-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (window.AuthService && !window.AuthService.isMaster()) {
-          window.UIManager.showToast('Apenas administradores com papel Master podem cadastrar/convidar usuários.', 'warning');
+          window.UIManager.showToast('Apenas administradores com papel Master podem cadastrar usuários.', 'warning');
           return;
         }
 
+        const mode = document.getElementById('user-creation-mode')?.value || 'password';
+        const isInvite = mode === 'invite';
         const name = document.getElementById('user-name')?.value.trim();
         const email = document.getElementById('user-email')?.value.trim();
-        const role = document.getElementById('user-role')?.value || 'operador';
+        const role = document.getElementById('user-role')?.value || 'operator';
+        const password = document.getElementById('user-password')?.value.trim() || '';
         const submitBtn = document.getElementById('btn-submit-user');
         const submitText = document.getElementById('btn-submit-user-text');
 
@@ -1840,30 +1996,46 @@
           return;
         }
 
+        if (!isInvite && password.length < 6) {
+          window.UIManager.showToast('Informe uma senha inicial com pelo menos 6 caracteres.', 'warning');
+          document.getElementById('user-password')?.focus();
+          return;
+        }
+
         if (submitBtn) submitBtn.disabled = true;
-        if (submitText) submitText.textContent = 'Enviando convite...';
+        if (submitText) submitText.textContent = isInvite ? 'Enviando convite...' : 'Criando usuário...';
 
         try {
           if (window.AuthService) {
-            await window.AuthService.inviteUser({ nome: name, email, role });
+            await window.AuthService.createUser({
+              nome: name,
+              email,
+              role,
+              password,
+              sendInviteEmail: isInvite
+            });
           } else {
             await window.StorageService.saveUser({ name, email, role });
           }
 
-          window.UIManager.showToast(`Convite enviado com sucesso para ${email}!`, 'success', 4500);
-          document.getElementById('user-name').value = '';
-          document.getElementById('user-email').value = '';
-          document.getElementById('user-role').value = 'operador';
+          if (isInvite) {
+            window.UIManager.hideCreatedUserCredentials();
+            window.UIManager.showToast(`Convite enviado com sucesso para ${email}!`, 'success', 4500);
+          } else {
+            window.UIManager.showCreatedUserCredentials(email, password);
+            window.UIManager.showToast(`Usuário "${name}" criado com sucesso!`, 'success', 4500);
+          }
 
-          const updatedUsers = window.AuthService ? await window.AuthService.listUsers() : await window.StorageService.getUsers();
-          window.UIManager.renderUsersList(updatedUsers);
-          this.updateAdminSidebarBadges();
+          window.UIManager.resetUserForm();
+          await this.loadUsersAndRender();
         } catch (err) {
-          console.error('Erro ao convidar usuário:', err);
-          window.UIManager.showToast(err.message || 'Erro ao cadastrar e convidar usuário.', 'error', 5000);
+          console.error('Erro ao criar usuário:', err);
+          window.UIManager.showToast(err.message || 'Erro ao cadastrar usuário.', 'error', 5500);
         } finally {
           if (submitBtn) submitBtn.disabled = false;
-          if (submitText) submitText.textContent = 'Cadastrar e Enviar Convite';
+          if (submitText) {
+            submitText.textContent = isInvite ? 'Cadastrar e Enviar Convite' : 'Criar Usuário';
+          }
         }
       });
 
@@ -1888,8 +2060,7 @@
               nextActive ? `Acesso de "${userName}" reativado!` : `Acesso de "${userName}" inativado com sucesso.`,
               'success'
             );
-            const updatedUsers = window.AuthService ? await window.AuthService.listUsers() : await window.StorageService.getUsers();
-            window.UIManager.renderUsersList(updatedUsers);
+            await this.loadUsersAndRender();
           } catch (err) {
             window.UIManager.showToast(err.message || 'Erro ao alterar status do usuário.', 'error');
           }
@@ -1899,7 +2070,6 @@
         // 2. Reenviar Link de Convite / Senha
         if (resendBtn) {
           const userEmail = resendBtn.dataset.userEmail;
-          const userName = resendBtn.dataset.userName || 'o usuário';
 
           try {
             if (window.AuthService) {
@@ -1915,15 +2085,9 @@
         // 3. Abrir Tela de Edição
         if (editBtn) {
           const userId = editBtn.dataset.userId || editBtn.getAttribute('data-user-id') || editBtn.closest('tr')?.dataset?.userId;
-          let users = [];
-          if (window.AuthService) {
-            try {
-              users = await window.AuthService.listUsers();
-            } catch {
-              users = await window.StorageService.getUsers();
-            }
-          } else {
-            users = await window.StorageService.getUsers();
+          let users = this.allUsers || [];
+          if (users.length === 0) {
+            users = window.AuthService ? await window.AuthService.listUsers() : await window.StorageService.getUsers();
           }
 
           let user = users.find((u) => String(u.id) === String(userId));
@@ -1951,9 +2115,7 @@
                 await window.StorageService.deleteUser(userId);
               }
               window.UIManager.showToast('Usuário removido com sucesso!', 'success');
-              const updatedUsers = window.AuthService ? await window.AuthService.listUsers() : await window.StorageService.getUsers();
-              window.UIManager.renderUsersList(updatedUsers);
-              this.updateAdminSidebarBadges();
+              await this.loadUsersAndRender();
             } catch (err) {
               window.UIManager.showToast(err.message || 'Erro ao remover usuário.', 'error');
             }
@@ -2065,9 +2227,11 @@
           window.UIManager.showToast(`Informações de "${name}" atualizadas com sucesso!`, 'success');
           window.UIManager.closeEditUserModal();
 
-          const updatedUsers = window.AuthService ? await window.AuthService.listUsers() : await window.StorageService.getUsers();
-          window.UIManager.renderUsersList(updatedUsers);
-          this.updateAdminSidebarBadges();
+          if (window.AuthService && window.AuthService.getCurrentUser()?.id === id) {
+            window.UIManager.updateHeaderUserProfile(window.AuthService.getCurrentProfile());
+          }
+
+          await this.loadUsersAndRender();
         } catch (err) {
           console.error('Erro ao atualizar usuário:', err);
           window.UIManager.showToast(err.message || 'Erro ao atualizar dados do usuário.', 'error');
@@ -2776,7 +2940,7 @@
         await this.loadData();
       } catch (err) {
         console.error('Falha ao salvar conta:', err);
-        window.UIManager.showToast('Erro ao gravar os dados. Verifique o console.', 'error');
+        window.UIManager.showToast(err?.message || 'Erro ao gravar os dados no Supabase.', 'error', 6000);
       }
     }
 
@@ -3291,7 +3455,12 @@
         if (btnText) btnText.textContent = 'Autenticando...';
 
         try {
-          const { user, profile } = await window.AuthService.login(email, pass);
+          const { user, profile, requiresPasswordChange } = await window.AuthService.login(email, pass);
+          if (requiresPasswordChange) {
+            window.UIManager.showToast('Primeiro acesso detectado! Altere sua senha provisória para continuar.', 'info', 4500);
+            window.UIManager.showResetPasswordScreen(user, true);
+            return;
+          }
           window.UIManager.showToast(`Bem-vindo(a), ${profile?.nome || user.email}!`, 'success');
           await this._bootstrapAuthenticatedApp(user, profile);
         } catch (err) {

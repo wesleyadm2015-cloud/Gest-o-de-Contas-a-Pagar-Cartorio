@@ -11,6 +11,19 @@
   // ===========================================================================
   const DEFAULT_SUPABASE_URL = 'https://yygnwxyqaxgrmfazofik.supabase.co';
   const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_t-1eGdAK7VaXfbjiibPTbg_qy7GHPaq';
+  const DEFAULT_APP_URL = 'https://gestao-contas-cartorio.vercel.app';
+
+  function getRedirectUrl(querySuffix = '') {
+    const origin = window.location.origin || '';
+    const isHttpsProd =
+      origin.startsWith('https://') &&
+      !origin.includes('localhost') &&
+      !origin.includes('127.0.0.1');
+    const base = isHttpsProd ? origin + window.location.pathname : DEFAULT_APP_URL + '/';
+    if (!querySuffix) return base;
+    const sep = base.includes('?') ? '&' : '?';
+    return base + sep + querySuffix.replace(/^[?&]/, '');
+  }
 
   const SUPABASE_URL =
     window.ENV_SUPABASE_URL ||
@@ -71,9 +84,11 @@
   window.SUPABASE_CONFIG = {
     url: SUPABASE_URL,
     anonKey: SUPABASE_ANON_KEY,
+    appUrl: DEFAULT_APP_URL,
     client: client,
     isConfigured: () => Boolean(isConfigured && client),
     getClient: () => client,
+    getRedirectUrl: getRedirectUrl,
     createEphemeralClient: createEphemeralClient,
     saveCustomKeys: (url, key) => {
       if (url) localStorage.setItem('contadiaria_supabase_url', url.trim());

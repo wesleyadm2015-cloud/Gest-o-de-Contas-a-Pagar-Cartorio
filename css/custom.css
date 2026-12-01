@@ -619,6 +619,7 @@ table tbody tr td {
   transition: all 0.15s ease-in-out;
   cursor: pointer;
   border: 1px solid transparent;
+  text-align: left;
 }
 
 .sidebar-nav-item:hover {
@@ -635,8 +636,13 @@ table tbody tr td {
 }
 
 .sidebar-nav-item.active i,
+.sidebar-nav-item.active svg,
 .sidebar-nav-item.active span {
   color: #ffffff !important;
+}
+
+.sidebar-nav-item.active svg {
+  stroke: #ffffff !important;
 }
 
 .sidebar-nav-item.active [id^="sidebar-count"] {
@@ -890,12 +896,105 @@ table tbody tr td {
   display: none !important;
 }
 
+/* Pré-carregamento fluido no F5 quando há sessão ativa (elimina o flash da tela de login) */
+#auth-boot-splash {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 998;
+  background-color: #eaf7ef;
+  align-items: center;
+  justify-content: center;
+  opacity: 1;
+  transition: opacity 180ms ease-out;
+}
+
+html.auth-state-booting #auth-boot-splash {
+  display: flex;
+}
+
+html.auth-state-booting #auth-screen {
+  display: none !important;
+}
+
+html.auth-state-login #auth-screen {
+  display: flex !important;
+}
+
+#auth-boot-splash.splash-fade-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.boot-splash-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.boot-splash-logo {
+  height: 52px;
+  width: auto;
+  object-fit: contain;
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(6, 78, 59, 0.12);
+}
+
+.boot-splash-spinner {
+  width: 26px;
+  height: 26px;
+  border: 2.5px solid #c6ebd5;
+  border-top-color: #059669;
+  border-radius: 9999px;
+  animation: bootSpin 0.7s linear infinite;
+}
+
+.boot-splash-text {
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  color: #065f46;
+  letter-spacing: 0.02em;
+}
+
+@keyframes bootSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 #auth-screen {
-  z-index: 99999 !important;
+  z-index: 999 !important;
 }
 
 #auth-screen.hidden {
   display: none !important;
+}
+
+/* Compatibilidade total com preenchimento automático (Autofill) do Chrome/Edge */
+#auth-screen input {
+  transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+#auth-screen input:-webkit-autofill,
+#auth-screen input:-webkit-autofill:hover,
+#auth-screen input:-webkit-autofill:focus,
+#auth-screen input:-webkit-autofill:active {
+  -webkit-text-fill-color: #0f172a !important;
+  -webkit-box-shadow: 0 0 0 1000px #ecfdf5 inset !important;
+  box-shadow: 0 0 0 1000px #ecfdf5 inset !important;
+  caret-color: #065f46 !important;
+}
+
+.dark #auth-screen input:-webkit-autofill,
+.dark #auth-screen input:-webkit-autofill:hover,
+.dark #auth-screen input:-webkit-autofill:focus,
+.dark #auth-screen input:-webkit-autofill:active {
+  -webkit-text-fill-color: #f8fafc !important;
+  -webkit-box-shadow: 0 0 0 1000px #1e293b inset !important;
+  box-shadow: 0 0 0 1000px #1e293b inset !important;
+  caret-color: #34d399 !important;
 }
 
 /* Badges de Nível de Acesso (Master vs Operador) */
@@ -913,18 +1012,16 @@ table tbody tr td {
   font-weight: 700 !important;
 }
 
-/* Animações Suaves */
+/* Animação de entrada sem manter transform ativo (evita bloqueio do popup de autofill no Chrome) */
 @keyframes authFadeIn {
   from {
     opacity: 0;
-    transform: scale(0.97) translateY(8px);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
   }
 }
 
 .animate-auth-in {
-  animation: authFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: authFadeIn 0.25s ease-out;
 }

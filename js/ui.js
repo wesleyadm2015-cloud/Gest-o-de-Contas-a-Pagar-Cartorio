@@ -2154,41 +2154,93 @@
       }
     }
 
+    /**
+     * Alterna o modo de criação de usuário ('password' = senha inicial | 'invite' = convite por e-mail)
+     * @param {'password'|'invite'} mode
+     */
+    setUserCreationMode(mode = 'password') {
+      const cleanMode = mode === 'invite' ? 'invite' : 'password';
+      const modeInput = document.getElementById('user-creation-mode');
+      const passGroup = document.getElementById('user-password-group');
+      const passInput = document.getElementById('user-password');
+      const helperText = document.getElementById('user-creation-helper-text');
+      const submitBtnText = document.getElementById('btn-submit-user-text');
+      const submitBtn = document.getElementById('btn-submit-user');
+
+      if (modeInput) modeInput.value = cleanMode;
+
+      document.querySelectorAll('.user-creation-mode-btn').forEach((btn) => {
+        const isActive = btn.dataset.mode === cleanMode;
+        if (isActive) {
+          btn.className = 'user-creation-mode-btn px-2.5 py-1 rounded-md text-[11px] font-bold bg-emerald-600 text-white shadow-2xs transition-all cursor-pointer flex items-center gap-1';
+        } else {
+          btn.className = 'user-creation-mode-btn px-2.5 py-1 rounded-md text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-emerald-700 transition-all cursor-pointer flex items-center gap-1';
+        }
+      });
+
+      if (passGroup) {
+        passGroup.classList.toggle('hidden', cleanMode === 'invite');
+      }
+      if (passInput) {
+        passInput.required = cleanMode === 'password';
+        if (cleanMode === 'invite') passInput.value = '';
+      }
+      if (helperText) {
+        helperText.innerHTML = cleanMode === 'password'
+          ? `<i data-lucide="info" class="w-3.5 h-3.5 text-emerald-600 shrink-0"></i><span>Cria a conta imediatamente no Supabase com a senha inicial informada. Você poderá copiar e entregar o acesso ao usuário.</span>`
+          : `<i data-lucide="info" class="w-3.5 h-3.5 text-emerald-600 shrink-0"></i><span>O convidado receberá um e-mail oficial do Supabase contendo o link exclusivo para criar a própria senha de acesso.</span>`;
+      }
+      if (submitBtnText) {
+        submitBtnText.textContent = cleanMode === 'password' ? 'Criar Usuário' : 'Cadastrar e Enviar Convite';
+      }
+      if (submitBtn) {
+        const iconEl = submitBtn.querySelector('svg, i');
+        if (iconEl) {
+          const newIcon = document.createElement('i');
+          newIcon.setAttribute('data-lucide', cleanMode === 'password' ? 'user-plus' : 'send');
+          newIcon.className = 'w-3.5 h-3.5';
+          iconEl.replaceWith(newIcon);
+        }
+      }
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    /**
+     * Exibe banner com as credenciais recém-criadas para cópia rápida
+     */
+    showCreatedUserCredentials(email, password) {
+      const banner = document.getElementById('user-created-credentials-banner');
+      const emailEl = document.getElementById('created-cred-email');
+      const passEl = document.getElementById('created-cred-pass');
+      if (!banner) return;
+      if (emailEl) emailEl.textContent = email || '';
+      if (passEl) passEl.textContent = password || '';
+      banner.dataset.email = email || '';
+      banner.dataset.password = password || '';
+      banner.classList.remove('hidden');
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    hideCreatedUserCredentials() {
+      const banner = document.getElementById('user-created-credentials-banner');
+      if (banner) banner.classList.add('hidden');
+    }
+
     resetUserForm() {
+      const currentMode = document.getElementById('user-creation-mode')?.value || 'password';
       const form = document.getElementById('user-form');
       if (form) form.reset();
       const idInput = document.getElementById('user-id');
       if (idInput) idInput.value = '';
-      const title = document.getElementById('user-form-title');
-      if (title) {
-        title.innerHTML = `<i data-lucide="user-plus" class="w-3.5 h-3.5"></i><span>Cadastrar Novo Usuário</span>`;
-      }
-      const submitText = document.getElementById('btn-submit-user-text');
-      if (submitText) submitText.textContent = 'Salvar Usuário';
-      const resetBtn = document.getElementById('btn-reset-user-form');
-      if (resetBtn) resetBtn.classList.add('hidden');
+      const roleSelect = document.getElementById('user-role');
+      if (roleSelect) roleSelect.value = 'operator';
+      this.setUserCreationMode(currentMode);
       if (window.lucide) window.lucide.createIcons();
     }
 
     fillUserForm(user) {
       if (!user) return;
-      document.getElementById('user-id').value = user.id || '';
-      document.getElementById('user-name').value = user.name || '';
-      document.getElementById('user-email').value = user.email || '';
-      document.getElementById('user-role').value = user.role || 'financeiro';
-      document.getElementById('user-location').value = user.location || 'LD';
-      document.getElementById('user-status').value = user.status || 'ativo';
-
-      const title = document.getElementById('user-form-title');
-      if (title) {
-        title.innerHTML = `<i data-lucide="user-cog" class="w-3.5 h-3.5 text-amber-600"></i><span>Editar Usuário: ${user.name}</span>`;
-      }
-      const submitText = document.getElementById('btn-submit-user-text');
-      if (submitText) submitText.textContent = 'Salvar Alterações';
-      const resetBtn = document.getElementById('btn-reset-user-form');
-      if (resetBtn) resetBtn.classList.remove('hidden');
-      if (window.lucide) window.lucide.createIcons();
-      document.getElementById('user-name').focus();
+      this.openEditUserModal(user);
     }
 
     /**
@@ -2204,18 +2256,16 @@
       const nameInput = document.getElementById('modal-edit-user-name');
       const emailInput = document.getElementById('modal-edit-user-email');
       const roleSelect = document.getElementById('modal-edit-user-role');
-      const locationSelect = document.getElementById('modal-edit-user-location');
       const statusSelect = document.getElementById('modal-edit-user-status');
 
       const userName = user.nome || user.name || '';
-      const userRole = (user.role === 'master' || user.role === 'admin') ? 'master' : 'operador';
+      const userRole = (user.role === 'master' || user.role === 'admin') ? 'master' : 'operator';
       const userStatus = (user.ativo === false || user.status === 'inativo') ? 'inativo' : 'ativo';
 
       if (idInput) idInput.value = user.id || '';
       if (nameInput) nameInput.value = userName;
       if (emailInput) emailInput.value = user.email || '';
       if (roleSelect) roleSelect.value = userRole;
-      if (locationSelect) locationSelect.value = user.location || 'LD';
       if (statusSelect) statusSelect.value = userStatus;
 
       // Atualiza Avatar com Iniciais
@@ -2250,17 +2300,18 @@
       const idDisplay = document.getElementById('modal-edit-user-id-display');
       if (idDisplay) idDisplay.textContent = user.id || 'N/A';
 
+      const createdStr = user.created_at || user.createdAt;
       const createdEl = document.getElementById('modal-edit-user-created-at');
       if (createdEl) {
-        if (user.createdAt) {
+        if (createdStr) {
           try {
-            const d = new Date(user.createdAt);
+            const d = new Date(createdStr);
             createdEl.textContent = `Cadastrado em: ${window.AppConfig.utils.formatDate(window.AppConfig.utils.toISODateString(d))}`;
           } catch (e) {
             createdEl.textContent = 'Usuário registrado';
           }
         } else {
-          createdEl.textContent = 'Usuário Padrão do Sistema';
+          createdEl.textContent = 'Usuário do Sistema';
         }
       }
 
@@ -2283,9 +2334,39 @@
     }
 
     /**
+     * Remove o splash leve de inicialização (F5) com transição suave
+     * @private
+     */
+    _dismissBootSplash(immediate = false) {
+      const root = document.documentElement;
+      const splash = document.getElementById('auth-boot-splash');
+      root.classList.remove('auth-state-login');
+
+      if (!splash || !root.classList.contains('auth-state-booting')) {
+        root.classList.remove('auth-state-booting');
+        return;
+      }
+
+      if (immediate) {
+        root.classList.remove('auth-state-booting');
+        splash.classList.remove('splash-fade-out');
+        return;
+      }
+
+      splash.classList.add('splash-fade-out');
+      setTimeout(() => {
+        root.classList.remove('auth-state-booting');
+        splash.classList.remove('splash-fade-out');
+      }, 190);
+    }
+
+    /**
      * Exibe a Tela de Login e oculta o conteúdo principal do sistema (Bloqueio Total)
      */
     showLoginScreen() {
+      this._dismissBootSplash(true);
+      document.documentElement.classList.add('auth-state-login');
+
       const authScreen = document.getElementById('auth-screen');
       const appWrapper = document.getElementById('app-wrapper');
       const viewLogin = document.getElementById('view-login');
@@ -2305,6 +2386,9 @@
      * Exibe a tela de Esqueci Minha Senha
      */
     showForgotPasswordScreen() {
+      this._dismissBootSplash(true);
+      document.documentElement.classList.add('auth-state-login');
+
       const authScreen = document.getElementById('auth-screen');
       const appWrapper = document.getElementById('app-wrapper');
       const viewLogin = document.getElementById('view-login');
@@ -2321,33 +2405,71 @@
     }
 
     /**
-     * Exibe a tela de Definir / Criar Nova Senha (Acionada pelo link do e-mail)
+     * Exibe a tela de Alterar Senha Provisória / Criar Nova Senha
+     * @param {Object|null} user
+     * @param {boolean} isFirstAccess Se veio da validação de e-mail / primeiro acesso com senha provisória
      */
-    showResetPasswordScreen() {
+    showResetPasswordScreen(user = null, isFirstAccess = false) {
+      this._dismissBootSplash(true);
+      document.documentElement.classList.add('auth-state-login');
+
       const authScreen = document.getElementById('auth-screen');
       const appWrapper = document.getElementById('app-wrapper');
       const viewLogin = document.getElementById('view-login');
       const viewForgot = document.getElementById('view-forgot-password');
       const viewReset = document.getElementById('view-reset-password');
+      const titleEl = document.getElementById('reset-pass-title');
+      const subtitleEl = document.getElementById('reset-pass-subtitle');
+      const badgeEl = document.getElementById('reset-pass-user-badge');
+      const emailEl = document.getElementById('reset-pass-user-email');
+      const alertBox = document.getElementById('reset-alert');
+      const newPassInput = document.getElementById('reset-new-password');
+      const confirmPassInput = document.getElementById('reset-confirm-password');
 
       if (appWrapper) appWrapper.classList.add('hidden');
       if (authScreen) authScreen.classList.remove('hidden');
       if (viewLogin) viewLogin.classList.add('hidden');
       if (viewForgot) viewForgot.classList.add('hidden');
       if (viewReset) viewReset.classList.remove('hidden');
+      if (alertBox) alertBox.classList.add('hidden');
+      if (newPassInput) newPassInput.value = '';
+      if (confirmPassInput) confirmPassInput.value = '';
+
+      if (titleEl) {
+        titleEl.textContent = isFirstAccess
+          ? 'Alterar Senha Provisória'
+          : 'Criar Nova Senha de Acesso';
+      }
+      if (subtitleEl) {
+        subtitleEl.textContent = isFirstAccess
+          ? 'E-mail validado com sucesso! Defina sua senha pessoal definitiva para entrar no sistema.'
+          : 'Defina sua nova senha pessoal para ativar e desbloquear seu acesso.';
+      }
+      if (badgeEl && emailEl) {
+        if (user?.email) {
+          emailEl.textContent = user.email;
+          badgeEl.classList.remove('hidden');
+        } else {
+          badgeEl.classList.add('hidden');
+        }
+      }
 
       if (window.lucide) window.lucide.createIcons();
+      setTimeout(() => newPassInput?.focus(), 60);
     }
 
     /**
-     * Oculta a tela de autenticação e desbloqueia o sistema principal
+     * Oculta a tela de autenticação e desbloqueia o sistema principal com transição fluida
      */
     hideAuthScreen() {
       const authScreen = document.getElementById('auth-screen');
       const appWrapper = document.getElementById('app-wrapper');
 
+      document.documentElement.classList.remove('auth-state-login');
       if (authScreen) authScreen.classList.add('hidden');
       if (appWrapper) appWrapper.classList.remove('hidden');
+
+      this._dismissBootSplash(false);
 
       if (window.lucide) window.lucide.createIcons();
     }
@@ -2391,21 +2513,19 @@
     }
 
     /**
-     * Aplica as restrições de permissão na interface com base no papel (Master vs Operador)
-     * @param {string} role 'master' | 'operador'
+     * Aplica as restrições de permissão na interface com base no papel (Master vs Operator)
+     * @param {string} role 'master' | 'operator' | 'operador'
      */
     applyRoleAccess(role) {
       const isMaster = role === 'master' || role === 'admin';
 
-      // 1. Botão do menu lateral de Gerenciar Usuários (Apenas Master pode ver)
+      // 1. Seção e botões de acesso à Gestão de Usuários (Sidebar e Cabeçalho — Exclusivo Master)
+      const sidebarUsersSection = document.getElementById('sidebar-section-users');
       const sidebarUsersBtn = document.getElementById('sidebar-btn-users');
-      if (sidebarUsersBtn) {
-        if (isMaster) {
-          sidebarUsersBtn.classList.remove('hidden');
-        } else {
-          sidebarUsersBtn.classList.add('hidden');
-        }
-      }
+      const headerUsersBtn = document.getElementById('btn-header-users');
+      if (sidebarUsersSection) sidebarUsersSection.classList.toggle('hidden', !isMaster);
+      if (sidebarUsersBtn) sidebarUsersBtn.classList.toggle('hidden', !isMaster);
+      if (headerUsersBtn) headerUsersBtn.classList.toggle('hidden', !isMaster);
 
       // 2. Se for operador e estiver tentando ficar na aba de usuários, redireciona para contas
       if (!isMaster && window.App && window.App.activeTab === 'usuarios') {
@@ -2413,24 +2533,50 @@
       }
     }
 
-    renderUsersList(users = []) {
+    renderUsersList(users = [], allUsersForKPIs = null) {
       const tbody = document.getElementById('users-table-body');
       const badge = document.getElementById('users-total-count-badge');
       const sidebarBadge = document.getElementById('sidebar-count-users');
 
-      const activeCount = users.filter((u) => u.ativo === true || u.status === 'ativo').length;
-      if (badge) badge.textContent = `${activeCount} ativos (${users.length} total)`;
-      if (sidebarBadge) sidebarBadge.textContent = users.length;
+      const statsSource = Array.isArray(allUsersForKPIs) ? allUsersForKPIs : users;
+      const totalAll = statsSource.length;
+      const activeAll = statsSource.filter((u) => u.ativo !== false && u.status !== 'inativo').length;
+      const inactiveAll = totalAll - activeAll;
+      const mastersAll = statsSource.filter((u) => u.role === 'master' || u.role === 'admin').length;
+      const operatorsAll = totalAll - mastersAll;
+
+      // Atualiza os 4 cards KPI da seção de usuários
+      const kpiTotal = document.getElementById('users-kpi-total');
+      const kpiActive = document.getElementById('users-kpi-active');
+      const kpiInactiveNote = document.getElementById('users-kpi-inactive-note');
+      const kpiMasters = document.getElementById('users-kpi-masters');
+      const kpiOperators = document.getElementById('users-kpi-operators');
+
+      if (kpiTotal) kpiTotal.textContent = String(totalAll);
+      if (kpiActive) kpiActive.textContent = String(activeAll);
+      if (kpiInactiveNote) kpiInactiveNote.textContent = `${inactiveAll} ${inactiveAll === 1 ? 'inativo' : 'inativos'}`;
+      if (kpiMasters) kpiMasters.textContent = String(mastersAll);
+      if (kpiOperators) kpiOperators.textContent = String(operatorsAll);
+
+      if (badge) {
+        badge.textContent = users.length === totalAll
+          ? `${activeAll} ativos (${totalAll} total)`
+          : `${users.length} exibidos de ${totalAll}`;
+      }
+      if (sidebarBadge) sidebarBadge.textContent = totalAll;
 
       if (!tbody) return;
 
       if (users.length === 0) {
+        const emptyText = totalAll > 0
+          ? 'Nenhum usuário encontrado com os filtros informados.'
+          : 'Nenhum usuário cadastrado no sistema.';
         tbody.innerHTML = `
           <tr>
             <td colspan="5" class="py-8 text-center text-slate-400">
               <div class="flex flex-col items-center justify-center gap-2">
                 <i data-lucide="users" class="w-8 h-8 text-slate-300"></i>
-                <p class="text-xs">Nenhum usuário cadastrado no sistema.</p>
+                <p class="text-xs">${emptyText}</p>
               </div>
             </td>
           </tr>
@@ -2444,7 +2590,7 @@
       tbody.innerHTML = users.map((user) => {
         const userName = user.nome || user.name || (user.email ? user.email.split('@')[0] : 'Usuário');
         const userEmail = user.email || '';
-        const userRole = (user.role === 'master' || user.role === 'admin') ? 'master' : 'operador';
+        const userRole = (user.role === 'master' || user.role === 'admin') ? 'master' : 'operator';
         const isMaster = userRole === 'master';
         const isAtivo = user.ativo !== false && user.status !== 'inativo';
         const initials = userName.split(' ').filter(Boolean).map(n => n[0]).slice(0, 2).join('').toUpperCase() || 'U';

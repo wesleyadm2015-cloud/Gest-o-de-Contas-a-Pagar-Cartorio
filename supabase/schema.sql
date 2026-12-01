@@ -138,6 +138,24 @@ CREATE TABLE IF NOT EXISTS public.bills (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
 
+-- Garante todas as colunas caso a tabela bills já existisse previamente
+ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS location TEXT NOT NULL DEFAULT 'LD';
+ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS expense_type TEXT NOT NULL DEFAULT 'variavel';
+ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS due_day INTEGER;
+ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS due_date DATE;
+ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS invoice_number TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS document_number TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS amount NUMERIC(12, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'outros';
+ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pendente';
+ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'pix';
+ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS invoice_status TEXT NOT NULL DEFAULT 'aguardando';
+ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS payment_date DATE;
+ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL DEFAULT auth.uid();
+ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now());
+ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now());
+
 -- Índices para performance em filtros e relatórios
 CREATE INDEX IF NOT EXISTS idx_bills_due_date ON public.bills (due_date);
 CREATE INDEX IF NOT EXISTS idx_bills_status ON public.bills (status);
@@ -147,33 +165,65 @@ CREATE INDEX IF NOT EXISTS idx_bills_category ON public.bills (category);
 -- Habilita Row Level Security (RLS) na tabela bills
 ALTER TABLE public.bills ENABLE ROW LEVEL SECURITY;
 
+-- Remove políticas legadas conflitantes em public.bills antes de recriar
+DO $$
+DECLARE
+  pol RECORD;
+BEGIN
+  FOR pol IN
+    SELECT policyname
+    FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'bills'
+  LOOP
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.bills', pol.policyname);
+  END LOOP;
+END $$;
+
 -- Políticas de RLS para public.bills (Master e Operator ativos podem ler, criar, editar e excluir)
-DROP POLICY IF EXISTS "Usuarios ativos podem visualizar contas" ON public.bills;
 CREATE POLICY "Usuarios ativos podem visualizar contas"
 ON public.bills FOR SELECT TO authenticated
 USING (public.is_active_user());
 
-DROP POLICY IF EXISTS "Usuarios ativos podem cadastrar contas" ON public.bills;
 CREATE POLICY "Usuarios ativos podem cadastrar contas"
 ON public.bills FOR INSERT TO authenticated
 WITH CHECK (public.is_active_user());
 
-DROP POLICY IF EXISTS "Usuarios ativos podem atualizar contas" ON public.bills;
 CREATE POLICY "Usuarios ativos podem atualizar contas"
 ON public.bills FOR UPDATE TO authenticated
 USING (public.is_active_user())
 WITH CHECK (public.is_active_user());
 
-DROP POLICY IF EXISTS "Usuarios ativos podem excluir contas" ON public.bills;
 CREATE POLICY "Usuarios ativos podem excluir contas"
 ON public.bills FOR DELETE TO authenticated
 USING (public.is_active_user());
 
 -- =============================================================================
--- 3. PROMOVER SEU E-MAIL PRINCIPAL A 'MASTER' (EXECUTE COM SEU E-MAIL)
+-- 3. PERMISSÕES EXPLÍCITAS (GRANTS) PARA O PAPEL AUTHENTICATED NO POSTGRES
 -- =============================================================================
-/*
-UPDATE public.profiles
-SET role = 'master', ativo = true
-WHERE email = 'seu_email@2oficialsjc.com.br';
-*/
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.profiles TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.bills TO authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_master() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_active_user() TO authenticated;
+
+-- =============================================================================
+-- 4. SINCRONIZAR USUÁRIOS JÁ EXISTENTES E PROMOVER MASTER PRINCIPAL
+-- =============================================================================
+INSERT INTO public.profiles (id, nome, email, role, ativo)
+SELECT
+  id,
+  COALESCE(raw_user_meta_data->>'nome', split_part(email, '@', 1)),
+  email,
+  CASE WHEN lower(email) = 'wesleyadm2015@gmail.com' THEN 'master' ELSE 'operator' END,
+  true
+FROM auth.users
+ON CONFLICT (id) DO UPDATE
+SET
+  email = EXCLUDED.email,
+  role = CASE WHEN lower(EXCLUDED.email) = 'wesleyadm2015@gmail.com' THEN 'master' ELSE public.profiles.role END,
+  ativo = true,
+  updated_at = now();
+
+-- Recarrega o cache do schema PostgREST imediatamente
+NOTIFY pgrst, 'reload schema';

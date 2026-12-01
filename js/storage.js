@@ -231,6 +231,80 @@
     }
 
     /**
+     * Identifica se o erro do Supabase indica tabela inexistente no banco/schema cache
+     * @private
+     */
+    _isMissingTableError(error) {
+      if (!error) return false;
+      const code = String(error.code || '');
+      const msg = String(error.message || '').toLowerCase();
+      return (
+        code === '42P01' ||
+        code === 'PGRST205' ||
+        msg.includes('could not find the table') ||
+        (msg.includes('relation') && msg.includes('does not exist'))
+      );
+    }
+
+    /**
+     * Extrai o nome de uma coluna inexistente retornada pelo PostgREST/Postgres
+     * @private
+     */
+    _extractMissingColumn(error) {
+      if (!error) return null;
+      const msg = String(error.message || '');
+      // PostgREST PGRST204: Could not find the 'xyz' column of 'bills' in the schema cache
+      const m1 = msg.match(/Could not find the '([^']+)' column/i);
+      if (m1 && m1[1]) return m1[1];
+      // Postgres 42703: column "xyz" of relation "bills" does not exist
+      const m2 = msg.match(/column "([^"]+)" of relation/i);
+      if (m2 && m2[1]) return m2[1];
+      return null;
+    }
+
+    /**
+     * Converte snake_case para camelCase para compatibilidade caso a tabela no Supabase use camelCase
+     * @private
+     */
+    _snakeToCamel(str) {
+      return String(str || '').replace(/_([a-z])/g, (_, ch) => ch.toUpperCase());
+    }
+
+    /**
+     * Executa insert/update no Supabase adaptando-se automaticamente caso alguma coluna opcional
+     * não exista ou use camelCase na tabela `bills`
+     * @private
+     */
+    async _executeWriteWithColumnFallback(execFn, initialPayload) {
+      const payload = { ...initialPayload };
+      const triedCamelRemaps = new Set();
+
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const result = await execFn(payload);
+        if (!result.error) {
+          return result;
+        }
+
+        const missingCol = this._extractMissingColumn(result.error);
+        if (!missingCol || !(missingCol in payload)) {
+          return result;
+        }
+
+        const camelKey = this._snakeToCamel(missingCol);
+        const val = payload[missingCol];
+        delete payload[missingCol];
+
+        // Se era snake_case e ainda não tentamos sua versão camelCase, tenta o equivalente camelCase
+        if (camelKey !== missingCol && !triedCamelRemaps.has(camelKey) && !(camelKey in payload)) {
+          triedCamelRemaps.add(camelKey);
+          payload[camelKey] = val;
+        }
+      }
+
+      return execFn(payload);
+    }
+
+    /**
      * Retorna todas as contas cadastradas diretamente da tabela `bills` do Supabase
      * @returns {Promise<Array<Object>>}
      */
@@ -238,17 +312,34 @@
       const supabase = this._getSupabase();
 
       if (supabase) {
+        // Consulta sem .order('due_date') no servidor para não falhar caso a tabela use outro nome de coluna
         const { data, error } = await supabase
           .from(this.billsTable)
-          .select('*')
-          .order('due_date', { ascending: true });
+          .select('*');
 
         if (error) {
           console.error('[StorageService] Erro ao consultar tabela bills no Supabase:', error);
-          throw new Error(error.message || 'Erro ao carregar despesas do Supabase.');
+
+          if (this._isMissingTableError(error)) {
+            this.lastSupabaseError = 'Tabela "bills" ainda não criada no Supabase. Execute o script supabase/schema.sql no SQL Editor.';
+            return this._getStoredBills();
+          }
+
+          const errCode = String(error.code || '');
+          const errMsg = String(error.message || '');
+          if (errCode === '42501' || errMsg.toLowerCase().includes('permission denied') || errMsg.toLowerCase().includes('row-level security')) {
+            throw new Error(`Sem permissão no Supabase (${errMsg || '42501'}). Execute o SQL de permissões (GRANT + RLS) no SQL Editor.`);
+          }
+
+          throw new Error(errMsg || 'Erro ao carregar despesas do Supabase.');
         }
 
-        const bills = (data || []).map((row) => this._mapRowToBill(row)).filter(Boolean);
+        this.lastSupabaseError = null;
+        const bills = (data || [])
+          .map((row) => this._mapRowToBill(row))
+          .filter(Boolean)
+          .sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')));
+
         this._syncLocalCache(bills);
         return bills;
       }
@@ -275,6 +366,10 @@
 
         if (error) {
           console.error('[StorageService] Erro ao buscar conta por ID no Supabase:', error);
+          if (this._isMissingTableError(error)) {
+            const local = this._getStoredBills();
+            return local.find((b) => String(b.id) === String(id)) || null;
+          }
           throw new Error(error.message || 'Erro ao buscar despesa no Supabase.');
         }
 
@@ -298,15 +393,17 @@
       const supabase = this._getSupabase();
 
       if (supabase) {
-        const payload = this._mapBillToRow(billData, false);
-        const { data, error } = await supabase
-          .from(this.billsTable)
-          .insert([payload])
-          .select()
-          .single();
+        const initialPayload = this._mapBillToRow(billData, false);
+        const { data, error } = await this._executeWriteWithColumnFallback(
+          (payload) => supabase.from(this.billsTable).insert([payload]).select().single(),
+          initialPayload
+        );
 
         if (error) {
           console.error('[StorageService] Erro ao inserir conta no Supabase:', error);
+          if (this._isMissingTableError(error)) {
+            throw new Error('Tabela "bills" não encontrada no Supabase. Execute o arquivo supabase/schema.sql no SQL Editor.');
+          }
           throw new Error(error.message || 'Erro ao gravar despesa no Supabase.');
         }
 
@@ -339,16 +436,17 @@
       const supabase = this._getSupabase();
 
       if (supabase) {
-        const payload = this._mapBillToRow(updates, true);
-        const { data, error } = await supabase
-          .from(this.billsTable)
-          .update(payload)
-          .eq('id', id)
-          .select()
-          .single();
+        const initialPayload = this._mapBillToRow(updates, true);
+        const { data, error } = await this._executeWriteWithColumnFallback(
+          (payload) => supabase.from(this.billsTable).update(payload).eq('id', id).select().single(),
+          initialPayload
+        );
 
         if (error) {
           console.error('[StorageService] Erro ao atualizar conta no Supabase:', error);
+          if (this._isMissingTableError(error)) {
+            throw new Error('Tabela "bills" não encontrada no Supabase. Execute o arquivo supabase/schema.sql no SQL Editor.');
+          }
           throw new Error(error.message || 'Erro ao atualizar despesa no Supabase.');
         }
 
