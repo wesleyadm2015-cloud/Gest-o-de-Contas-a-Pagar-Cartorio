@@ -419,7 +419,7 @@
           const mustChangePass = data.must_change_password === true;
           const normalized = {
             ...data,
-            nome: data.nome || data.name || (data.email ? data.email.split('@')[0] : 'Usuário'),
+            nome: String(data.nome || data.full_name || data.name || '').trim() || (data.email ? data.email.split('@')[0] : 'Usuário'),
             role: resolvedRole,
             rawRole: data.role,
             ativo: isPrimaryMaster ? true : data.ativo !== false,
@@ -826,6 +826,8 @@
           emailRedirectTo: redirectUrl,
           data: {
             nome: cleanNome,
+            full_name: cleanNome,
+            name: cleanNome,
             role: normalizedRole,
             must_change_password: true
           }
@@ -898,15 +900,27 @@
         });
         if (profileErr) {
           console.warn('[AuthService] Aviso ao sincronizar perfil na tabela profiles:', profileErr.message);
-        } else {
-          // Garante explicitamente must_change_password = true na tabela public.profiles (especialmente no modo 'Definir Senha Inicial')
-          const { error: flagErr } = await this._client
+        }
+
+        // Garante explicitamente nome completo + must_change_password = true na tabela public.profiles
+        const { error: updateErr } = await this._client
+          .from('profiles')
+          .update({
+            nome: cleanNome,
+            role: normalizedRole,
+            ativo: true,
+            must_change_password: true,
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', signUpData.user.id);
+
+        if (updateErr) {
+          console.warn('[AuthService] Aviso ao atualizar nome/must_change_password em profiles:', updateErr.message);
+          // Fallback caso a tabela use full_name ou name ou ainda não tenha a coluna must_change_password
+          await this._client
             .from('profiles')
-            .update({ must_change_password: true, updated_at: new Date().toISOString() })
+            .update({ nome: cleanNome, updated_at: new Date().toISOString() })
             .eq('id', signUpData.user.id);
-          if (flagErr) {
-            console.warn('[AuthService] Aviso ao marcar must_change_password=true em profiles:', flagErr.message);
-          }
         }
       }
 
@@ -955,7 +969,7 @@
 
       return (data || []).map((row) => ({
         ...row,
-        nome: row.nome || row.name || (row.email ? row.email.split('@')[0] : 'Usuário'),
+        nome: String(row.nome || row.full_name || row.name || '').trim() || (row.email ? row.email.split('@')[0] : 'Usuário'),
         role: this.normalizeRole(row.role),
         ativo: row.ativo !== false
       }));

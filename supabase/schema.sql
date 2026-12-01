@@ -100,7 +100,12 @@ BEGIN
   INSERT INTO public.profiles (id, nome, email, role, ativo, must_change_password)
   VALUES (
     NEW.id,
-    COALESCE(NEW.raw_user_meta_data->>'nome', split_part(NEW.email, '@', 1)),
+    COALESCE(
+      NULLIF(trim(NEW.raw_user_meta_data->>'nome'), ''),
+      NULLIF(trim(NEW.raw_user_meta_data->>'full_name'), ''),
+      NULLIF(trim(NEW.raw_user_meta_data->>'name'), ''),
+      split_part(NEW.email, '@', 1)
+    ),
     NEW.email,
     v_role,
     true,

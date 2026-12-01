@@ -2573,7 +2573,7 @@
           : 'Nenhum usuário cadastrado no sistema.';
         tbody.innerHTML = `
           <tr>
-            <td colspan="6" class="py-8 text-center text-slate-400">
+            <td colspan="5" class="py-8 text-center text-slate-400">
               <div class="flex flex-col items-center justify-center gap-2">
                 <i data-lucide="users" class="w-8 h-8 text-slate-300"></i>
                 <p class="text-xs">${emptyText}</p>
@@ -2588,23 +2588,13 @@
       const currentAuthUser = window.AuthService?.currentUser;
 
       tbody.innerHTML = users.map((user) => {
-        const userName = user.nome || user.name || (user.email ? user.email.split('@')[0] : 'Usuário');
+        const userName = String(user.nome || user.full_name || user.name || '').trim() || (user.email ? user.email.split('@')[0] : 'Usuário');
         const userEmail = user.email || '';
         const userRole = (user.role === 'master' || user.role === 'admin') ? 'master' : 'operator';
         const isMaster = userRole === 'master';
         const isAtivo = user.ativo !== false && user.status !== 'inativo';
         const initials = userName.split(' ').filter(Boolean).map(n => n[0]).slice(0, 2).join('').toUpperCase() || 'U';
         const isSelf = currentAuthUser && (currentAuthUser.id === user.id || currentAuthUser.email === user.email);
-
-        const createdAtStr = user.created_at || user.createdAt;
-        let createdFormatted = 'N/A';
-        if (createdAtStr) {
-          try {
-            createdFormatted = window.AppConfig.utils.formatDate(createdAtStr.substring(0, 10));
-          } catch {
-            createdFormatted = 'Recente';
-          }
-        }
 
         return `
           <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors" data-user-id="${user.id || ''}" data-user-email="${userEmail}">
@@ -2644,11 +2634,8 @@
                 <span>${isAtivo ? 'Ativo' : 'Inativo'}</span>
               </span>
             </td>
-            <td class="py-2.5 px-3 whitespace-nowrap text-center text-xs text-slate-500 font-medium">
-              ${createdFormatted}
-            </td>
-            <td class="py-2.5 px-3 whitespace-nowrap text-right">
-              <div class="flex items-center justify-end gap-1.5">
+            <td class="py-2.5 px-3 whitespace-nowrap text-center">
+              <div class="flex items-center justify-center gap-1.5">
                 <!-- Botão Alternar Status (Ativar / Inativar) -->
                 ${
                   !isSelf
