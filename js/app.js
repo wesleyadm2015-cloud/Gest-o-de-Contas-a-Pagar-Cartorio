@@ -107,12 +107,80 @@
 
       // Sincroniza dados atualizados diretamente do Supabase
       await this.loadData(true);
+
+      // Ativa sincronização em tempo real com o banco de dados Supabase
+      if (typeof window.StorageService.subscribeRealtime === 'function') {
+        window.StorageService.subscribeRealtime((tableName) => {
+          this._handleRealtimeUpdate(tableName);
+        });
+      }
+    }
+
+    /**
+     * Reage a atualizações em tempo real vindas do Supabase (outros usuários ou abas)
+     * com debounce para evitar recargas redundantes
+     * @param {string} tableName
+     */
+    _handleRealtimeUpdate(tableName) {
+      if (!this._realtimeTimers) this._realtimeTimers = {};
+      if (this._realtimeTimers[tableName]) {
+        clearTimeout(this._realtimeTimers[tableName]);
+      }
+
+      this._realtimeTimers[tableName] = setTimeout(async () => {
+        try {
+          if (tableName === 'bills') {
+            await this.loadData(false);
+          } else if (tableName === 'profiles') {
+            if (window.AuthService && window.AuthService.isMaster()) {
+              await this.loadUsersAndRender(false);
+            }
+            await this.updateAdminSidebarBadges();
+          } else if (tableName === 'categories') {
+            const categories = await window.StorageService.getCategories();
+            window.UIManager.populateSelectOptions();
+            if (this.activeTab === 'categorias') {
+              window.UIManager.renderExpenseCategories(categories, this.allBills);
+            }
+            this.applyFiltersAndRender();
+            await this.updateAdminSidebarBadges();
+          } else if (tableName === 'holidays') {
+            const yearSelect = document.getElementById('holiday-filter-year');
+            const year = yearSelect ? yearSelect.value : (this.activeFilters.selectedYear || '2026');
+            const holidays = await window.StorageService.getHolidays(year);
+            window.AppConfig.utils.reloadHolidays();
+            if (this.activeTab === 'feriados') {
+              window.UIManager.renderHolidaysList(holidays, year);
+            }
+            this.applyFiltersAndRender();
+            await this.updateAdminSidebarBadges();
+          } else if (tableName === 'recurring_bills') {
+            const recurring = await window.StorageService.getRecurringBills();
+            if (this.activeTab === 'despesas-fixas') {
+              window.UIManager.renderExpenseFixedBills(recurring);
+            }
+            await this.updateAdminSidebarBadges();
+          } else if (tableName === 'app_settings') {
+            const params = await window.StorageService.getHolidayParams();
+            if (this.activeTab === 'feriados') {
+              window.UIManager.renderHolidayParams(params);
+            }
+            await window.StorageService.getBudgetSettings();
+            this.applyFiltersAndRender();
+          }
+        } catch (err) {
+          console.warn(`[App] Erro ao sincronizar tabela ${tableName} via Realtime:`, err);
+        }
+      }, 350);
     }
 
     /**
      * Limpa estado em memória ao encerrar sessão (evita vazamento entre usuários)
      */
     _resetSessionState() {
+      if (window.StorageService && typeof window.StorageService.unsubscribeRealtime === 'function') {
+        window.StorageService.unsubscribeRealtime();
+      }
       this._bootstrappedUserId = null;
       this.allBills = [];
       this.filteredBills = [];
@@ -2006,8 +2074,9 @@
         if (submitText) submitText.textContent = isInvite ? 'Enviando convite...' : 'Criando usuário...';
 
         try {
+          let createResult = null;
           if (window.AuthService) {
-            await window.AuthService.createUser({
+            createResult = await window.AuthService.createUser({
               nome: name,
               email,
               role,
@@ -2020,10 +2089,16 @@
 
           if (isInvite) {
             window.UIManager.hideCreatedUserCredentials();
-            window.UIManager.showToast(`Convite enviado com sucesso para ${email}!`, 'success', 4500);
+            const msg = createResult?.resentConfirmation
+              ? `Link de confirmação reenviado para ${email}!`
+              : `E-mail com link de confirmação enviado para ${email}!`;
+            window.UIManager.showToast(msg, 'success', 5000);
           } else {
             window.UIManager.showCreatedUserCredentials(email, password);
-            window.UIManager.showToast(`Usuário "${name}" criado com sucesso!`, 'success', 4500);
+            const msg = createResult?.emailConfirmationPending
+              ? `Usuário "${name}" criado! Link de confirmação enviado para ${email}.`
+              : `Usuário "${name}" criado com sucesso!`;
+            window.UIManager.showToast(msg, 'success', 5000);
           }
 
           window.UIManager.resetUserForm();
@@ -2402,13 +2477,18 @@
           return;
         }
 
-        await window.StorageService.saveHoliday({ date, name, type });
-        window.UIManager.showToast(`Feriado "${name}" cadastrado com sucesso!`, 'success');
-        nameInput.value = '';
-        await loadAndRenderHolidays();
-        this.updateAdminSidebarBadges();
-        // Recalcula alerta diário, vencimentos efetivos e filtros pois a regra de dias úteis foi atualizada
-        await this.loadData();
+        try {
+          await window.StorageService.saveHoliday({ date, name, type });
+          window.UIManager.showToast(`Feriado "${name}" salvo no Supabase com sucesso!`, 'success');
+          nameInput.value = '';
+          await loadAndRenderHolidays();
+          this.updateAdminSidebarBadges();
+          // Recalcula alerta diário, vencimentos efetivos e filtros pois a regra de dias úteis foi atualizada
+          await this.loadData();
+        } catch (err) {
+          console.error('Erro ao salvar feriado:', err);
+          window.UIManager.showToast(err.message || 'Erro ao gravar feriado no Supabase.', 'error', 5500);
+        }
       });
 
       document.getElementById('holidays-table-body')?.addEventListener('click', async (e) => {
@@ -2417,11 +2497,16 @@
           const holId = deleteBtn.dataset.holidayId;
           const holName = deleteBtn.dataset.holidayName || 'este feriado';
           if (confirm(`Deseja remover o feriado "${holName}"?`)) {
-            await window.StorageService.deleteHoliday(holId);
-            window.UIManager.showToast('Feriado removido! Vencimentos e lembretes recalculados.', 'success');
-            await loadAndRenderHolidays();
-            this.updateAdminSidebarBadges();
-            await this.loadData();
+            try {
+              await window.StorageService.deleteHoliday(holId);
+              window.UIManager.showToast('Feriado removido do Supabase! Vencimentos e lembretes recalculados.', 'success');
+              await loadAndRenderHolidays();
+              this.updateAdminSidebarBadges();
+              await this.loadData();
+            } catch (err) {
+              console.error('Erro ao excluir feriado:', err);
+              window.UIManager.showToast(err.message || 'Erro ao remover feriado no Supabase.', 'error', 5500);
+            }
           }
         }
       });
@@ -2518,15 +2603,20 @@
         const isEditing = Boolean(existingId);
         const catId = existingId || ('cat_' + label.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '_'));
 
-        await window.StorageService.saveCategory({ id: catId, label, icon, color });
-        window.UIManager.showToast(isEditing ? `Categoria "${label}" atualizada com sucesso!` : `Categoria "${label}" adicionada com sucesso!`, 'success');
-        
-        window.UIManager.resetCategoryForm();
-        window.UIManager.populateSelectOptions();
-        const categories = await window.StorageService.getCategories();
-        window.UIManager.renderExpenseCategories(categories, this.allBills);
-        await this.updateAdminSidebarBadges();
-        this.applyFiltersAndRender();
+        try {
+          await window.StorageService.saveCategory({ id: catId, label, icon, color });
+          window.UIManager.showToast(isEditing ? `Categoria "${label}" atualizada no Supabase!` : `Categoria "${label}" adicionada no Supabase!`, 'success');
+          
+          window.UIManager.resetCategoryForm();
+          window.UIManager.populateSelectOptions();
+          const categories = await window.StorageService.getCategories();
+          window.UIManager.renderExpenseCategories(categories, this.allBills);
+          await this.updateAdminSidebarBadges();
+          this.applyFiltersAndRender();
+        } catch (err) {
+          console.error('Erro ao salvar categoria:', err);
+          window.UIManager.showToast(err.message || 'Erro ao gravar categoria no Supabase.', 'error', 5500);
+        }
       });
 
       // Ações na Lista de Categorias (Editar e Excluir)
@@ -2565,17 +2655,22 @@
             : `Deseja realmente excluir a categoria "${catLabel}"?`;
 
           if (confirm(confirmMsg)) {
-            const success = await window.StorageService.deleteCategory(catId);
-            if (success) {
-              window.UIManager.showToast(`Categoria "${catLabel}" removida com sucesso!`, 'success');
-              window.UIManager.resetCategoryForm();
-              window.UIManager.populateSelectOptions();
-              await this.loadData();
-              const categories = await window.StorageService.getCategories();
-              window.UIManager.renderExpenseCategories(categories, this.allBills);
-              await this.updateAdminSidebarBadges();
-            } else {
-              window.UIManager.showToast('Não foi possível remover a categoria selecionada.', 'error');
+            try {
+              const success = await window.StorageService.deleteCategory(catId);
+              if (success) {
+                window.UIManager.showToast(`Categoria "${catLabel}" removida do Supabase!`, 'success');
+                window.UIManager.resetCategoryForm();
+                window.UIManager.populateSelectOptions();
+                await this.loadData();
+                const categories = await window.StorageService.getCategories();
+                window.UIManager.renderExpenseCategories(categories, this.allBills);
+                await this.updateAdminSidebarBadges();
+              } else {
+                window.UIManager.showToast('Não foi possível remover a categoria selecionada.', 'error');
+              }
+            } catch (err) {
+              console.error('Erro ao excluir categoria:', err);
+              window.UIManager.showToast(err.message || 'Erro ao remover categoria no Supabase.', 'error', 5500);
             }
           }
         }
@@ -2634,26 +2729,31 @@
           return;
         }
 
-        await window.StorageService.saveRecurringBill({
-          id,
-          description,
-          amount,
-          dueDay,
-          location,
-          category,
-          paymentMethod,
-          notes
-        });
+        try {
+          await window.StorageService.saveRecurringBill({
+            id,
+            description,
+            amount,
+            dueDay,
+            location,
+            category,
+            paymentMethod,
+            notes
+          });
 
-        window.UIManager.showToast(
-          id ? `Despesa fixa "${description}" atualizada no repositório!` : `Despesa fixa "${description}" salva com sucesso no repositório!`,
-          'success'
-        );
+          window.UIManager.showToast(
+            id ? `Despesa fixa "${description}" atualizada no Supabase!` : `Despesa fixa "${description}" salva no Supabase!`,
+            'success'
+          );
 
-        window.UIManager.closeRecurringForm();
-        const updatedRecurring = await window.StorageService.getRecurringBills();
-        window.UIManager.renderExpenseFixedBills(updatedRecurring);
-        this.updateAdminSidebarBadges();
+          window.UIManager.closeRecurringForm();
+          const updatedRecurring = await window.StorageService.getRecurringBills();
+          window.UIManager.renderExpenseFixedBills(updatedRecurring);
+          this.updateAdminSidebarBadges();
+        } catch (err) {
+          console.error('Erro ao salvar despesa fixa:', err);
+          window.UIManager.showToast(err.message || 'Erro ao gravar despesa fixa no Supabase.', 'error', 5500);
+        }
       });
 
       // Ações na Tabela de Despesas Recorrentes (Editar, Lançar no Mês, Excluir)
@@ -2699,11 +2799,16 @@
           const recId = deleteBtn.dataset.recurringId;
           const recName = deleteBtn.dataset.recurringName || 'esta despesa';
           if (confirm(`Tem certeza de que deseja remover a despesa recorrente "${recName}" deste repositório?`)) {
-            await window.StorageService.deleteRecurringBill(recId);
-            window.UIManager.showToast(`Despesa recorrente "${recName}" removida do repositório.`, 'info');
-            const updatedRecurring = await window.StorageService.getRecurringBills();
-            window.UIManager.renderExpenseFixedBills(updatedRecurring);
-            this.updateAdminSidebarBadges();
+            try {
+              await window.StorageService.deleteRecurringBill(recId);
+              window.UIManager.showToast(`Despesa recorrente "${recName}" removida do Supabase.`, 'info');
+              const updatedRecurring = await window.StorageService.getRecurringBills();
+              window.UIManager.renderExpenseFixedBills(updatedRecurring);
+              this.updateAdminSidebarBadges();
+            } catch (err) {
+              console.error('Erro ao remover despesa recorrente:', err);
+              window.UIManager.showToast(err.message || 'Erro ao remover despesa fixa no Supabase.', 'error', 5500);
+            }
           }
           return;
         }
@@ -2838,14 +2943,19 @@
         const monthlyBudget = parseFloat(document.getElementById('budget-monthly-amount').value) || 8000;
         const alertThreshold = parseInt(document.getElementById('budget-alert-threshold').value, 10) || 80;
 
-        await window.StorageService.saveBudgetSettings({ monthlyBudget, alertThreshold });
-        window.UIManager.showToast('Parâmetros de orçamento salvos com sucesso!', 'success');
+        try {
+          await window.StorageService.saveBudgetSettings({ monthlyBudget, alertThreshold });
+          window.UIManager.showToast('Parâmetros de orçamento salvos no Supabase!', 'success');
 
-        const currentYear = this.activeFilters.selectedYear || new Date().getFullYear();
-        const currentMonth = this.activeFilters.selectedMonth !== undefined ? this.activeFilters.selectedMonth : new Date().getMonth();
-        const monthBills = window.BillService.getMonthBills(this.allBills, currentYear, currentMonth);
-        const currentMonthTotal = monthBills.reduce((s, b) => s + (Number(b.amount) || 0), 0);
-        window.UIManager.renderExpenseBudget({ monthlyBudget, alertThreshold }, currentMonthTotal);
+          const currentYear = this.activeFilters.selectedYear || new Date().getFullYear();
+          const currentMonth = this.activeFilters.selectedMonth !== undefined ? this.activeFilters.selectedMonth : new Date().getMonth();
+          const monthBills = window.BillService.getMonthBills(this.allBills, currentYear, currentMonth);
+          const currentMonthTotal = monthBills.reduce((s, b) => s + (Number(b.amount) || 0), 0);
+          window.UIManager.renderExpenseBudget({ monthlyBudget, alertThreshold }, currentMonthTotal);
+        } catch (err) {
+          console.error('Erro ao salvar orçamento:', err);
+          window.UIManager.showToast(err.message || 'Erro ao salvar orçamento no Supabase.', 'error', 5500);
+        }
       });
 
 

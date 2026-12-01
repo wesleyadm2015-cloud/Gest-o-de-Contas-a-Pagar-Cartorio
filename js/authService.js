@@ -93,11 +93,25 @@
       // 1. Detecção de fluxo de validação de e-mail (primeiro acesso) ou recuperação de senha via URL
       const hash = window.location.hash || '';
       const search = window.location.search || '';
+      const searchParams = new URLSearchParams(search);
+      const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
+
+      const urlError = hashParams.get('error_description') || searchParams.get('error_description');
+      if (urlError && window.UIManager) {
+        const cleanErr = decodeURIComponent(urlError.replace(/\+/g, ' '));
+        const friendlyErr = cleanErr.toLowerCase().includes('expired')
+          ? 'O link de confirmação expirou ou já foi utilizado. Solicite o reenvio ao administrador Master.'
+          : `Não foi possível validar o link de acesso: ${cleanErr}`;
+        setTimeout(() => window.UIManager.showToast(friendlyErr, 'warning', 7000), 300);
+        history.replaceState(null, null, window.location.pathname);
+      }
+
       const isEmailValidationUrl =
         hash.includes('type=signup') ||
         hash.includes('type=email') ||
         hash.includes('type=invite') ||
         search.includes('type=signup') ||
+        search.includes('type=email') ||
         search.includes('type=invite') ||
         search.includes('first_access=1');
 
@@ -113,6 +127,34 @@
       if (!this.isLiveConfigured) {
         this._initDemoMode(callbacks);
         return;
+      }
+
+      // 1b. Suporte a links de confirmação via token_hash (ex: ?token_hash=...&type=signup)
+      const tokenHash = searchParams.get('token_hash');
+      const tokenType = searchParams.get('type');
+      if (tokenHash && tokenType && typeof this._client.auth.verifyOtp === 'function') {
+        try {
+          const { error: otpErr } = await this._client.auth.verifyOtp({
+            token_hash: tokenHash,
+            type: tokenType
+          });
+          if (otpErr) {
+            console.warn('[AuthService] Falha ao verificar token_hash da URL:', otpErr.message);
+            if (window.UIManager) {
+              window.UIManager.showToast(
+                'Link de confirmação inválido ou expirado. Solicite um novo link ao administrador.',
+                'warning',
+                6500
+              );
+            }
+          } else {
+            this.isRecoveryMode = true;
+            this.isFirstAccessValidation = tokenType !== 'recovery';
+            history.replaceState(null, null, window.location.pathname);
+          }
+        } catch (otpCatchErr) {
+          console.warn('[AuthService] Erro inesperado ao validar token_hash:', otpCatchErr);
+        }
       }
 
       const notifyPasswordChange = (user, isFirstAccess = false) => {
@@ -660,10 +702,15 @@
       const finalPassword = useInviteFlow
         ? 'Cartorio_' + Math.random().toString(36).substring(2) + Date.now().toString(36) + '!#A9'
         : cleanPass;
+
+      // Usa URL base limpa (sem query params extras) para corresponder exatamente à
+      // Site URL / Redirect URLs do Supabase e garantir o link {{ .ConfirmationURL }} válido.
+      // A obrigatoriedade de trocar a senha provisória já é garantida por must_change_password: true
+      // em user_metadata e pela detecção automática de type=signup / type=email / type=invite.
       const redirectUrl =
         (window.SUPABASE_CONFIG && typeof window.SUPABASE_CONFIG.getRedirectUrl === 'function')
-          ? window.SUPABASE_CONFIG.getRedirectUrl('first_access=1')
-          : (window.location.origin + window.location.pathname + '?first_access=1');
+          ? window.SUPABASE_CONFIG.getRedirectUrl()
+          : (window.location.origin || 'https://gestao-contas-cartorio.vercel.app');
 
       // Usa cliente efêmero sem persistência para NÃO derrubar a sessão atual do Master
       const signupClient =
@@ -695,22 +742,45 @@
             });
             return { email: cleanEmail, nome: cleanNome, role: normalizedRole, resent: true, mode: 'invite' };
           }
-          throw new Error('Este e-mail já está cadastrado no sistema. Use o botão de reenviar redefinição de senha na tabela.');
+          throw new Error('Este e-mail já está cadastrado no sistema. Use o botão de reenviar link na tabela.');
         }
-        if (msg.toLowerCase().includes('rate limit')) {
-          throw new Error('Limite temporário de envios de e-mail atingido no Supabase. Aguarde alguns minutos ou crie com senha inicial.');
+        if (msg.toLowerCase().includes('rate limit') || msg.toLowerCase().includes('after') && msg.toLowerCase().includes('seconds')) {
+          throw new Error('Limite temporário de envios de e-mail atingido no Supabase. Aguarde 1 minuto e tente novamente.');
         }
         throw new Error(msg || 'Erro ao registrar usuário no Supabase.');
       }
 
-      // Dispara e-mail oficial para o convidado definir sua própria senha (somente no modo convite)
-      if (useInviteFlow) {
+      // Quando o e-mail já existia em auth.users (ex: recriado após exclusão da tabela profiles),
+      // o Supabase retorna identities: [] sem disparar novo e-mail automaticamente.
+      // Nesses casos, reenviamos explicitamente o link de confirmação de cadastro.
+      const isExistingAuthUser = Boolean(
+        signUpData?.user &&
+        Array.isArray(signUpData.user.identities) &&
+        signUpData.user.identities.length === 0
+      );
+
+      let resentConfirmation = false;
+      if (isExistingAuthUser) {
         try {
-          await this._client.auth.resetPasswordForEmail(cleanEmail, {
-            redirectTo: redirectUrl
+          const { error: resendErr } = await signupClient.auth.resend({
+            type: 'signup',
+            email: cleanEmail,
+            options: { emailRedirectTo: redirectUrl }
           });
-        } catch (mailErr) {
-          console.warn('[AuthService] Aviso ao disparar link de definição de senha:', mailErr);
+          if (!resendErr) {
+            resentConfirmation = true;
+          } else if (useInviteFlow) {
+            await this._client.auth.resetPasswordForEmail(cleanEmail, { redirectTo: redirectUrl });
+            resentConfirmation = true;
+          }
+        } catch (resendCatchErr) {
+          console.warn('[AuthService] Aviso ao reenviar link de confirmação:', resendCatchErr);
+          if (useInviteFlow) {
+            try {
+              await this._client.auth.resetPasswordForEmail(cleanEmail, { redirectTo: redirectUrl });
+              resentConfirmation = true;
+            } catch (_) {}
+          }
         }
       }
 
@@ -733,6 +803,7 @@
         role: normalizedRole,
         user: signUpData?.user,
         mode: useInviteFlow ? 'invite' : 'password',
+        resentConfirmation,
         emailConfirmationPending: !signUpData?.session
       };
     }
@@ -804,34 +875,50 @@
         return item;
       }
 
-      let res = await this._client
-        .from('profiles')
-        .update({
-          nome: cleanNome,
-          role: normalizedRole,
-          ativo: cleanAtivo,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', userId)
-        .select()
-        .single();
+      // Tenta primeiro a RPC administrativa que sincroniza public.profiles + auth.users (metadados e ban)
+      let res = await this._client.rpc('admin_update_user_profile', {
+        p_user_id: userId,
+        p_nome: cleanNome,
+        p_role: normalizedRole,
+        p_ativo: cleanAtivo
+      });
 
-      if (
+      const isMissingRpc =
         res.error &&
-        String(res.error.message || '').includes('profiles_role_check') &&
-        normalizedRole === 'operator'
-      ) {
+        (String(res.error.code || '') === 'PGRST202' ||
+          String(res.error.code || '') === '42883' ||
+          String(res.error.message || '').toLowerCase().includes('could not find the function'));
+
+      if (isMissingRpc) {
         res = await this._client
           .from('profiles')
           .update({
             nome: cleanNome,
-            role: 'operador',
+            role: normalizedRole,
             ativo: cleanAtivo,
             updated_at: new Date().toISOString()
           })
           .eq('id', userId)
           .select()
           .single();
+
+        if (
+          res.error &&
+          String(res.error.message || '').includes('profiles_role_check') &&
+          normalizedRole === 'operator'
+        ) {
+          res = await this._client
+            .from('profiles')
+            .update({
+              nome: cleanNome,
+              role: 'operador',
+              ativo: cleanAtivo,
+              updated_at: new Date().toISOString()
+            })
+            .eq('id', userId)
+            .select()
+            .single();
+        }
       }
 
       if (res.error) {
@@ -845,6 +932,7 @@
           role: normalizedRole,
           ativo: cleanAtivo
         };
+        this._saveCachedProfile(this.currentProfile);
       }
 
       return res.data;
@@ -852,6 +940,7 @@
 
     /**
      * Alterna o status ativo/inativo de um usuário (Exclusivo Master)
+     * Sincroniza public.profiles + bloqueio em auth.users
      * @param {string} userId
      * @param {boolean} novoAtivo
      */
@@ -875,6 +964,35 @@
         return true;
       }
 
+      // Busca nome e papel atuais para acionar a RPC completa (profiles + auth.users.banned_until)
+      const { data: existing } = await this._client
+        .from('profiles')
+        .select('nome, role')
+        .eq('id', userId)
+        .maybeSingle();
+
+      if (existing) {
+        const rpcRes = await this._client.rpc('admin_update_user_profile', {
+          p_user_id: userId,
+          p_nome: existing.nome || 'Usuário',
+          p_role: this.normalizeRole(existing.role),
+          p_ativo: Boolean(novoAtivo)
+        });
+
+        const isMissingRpc =
+          rpcRes.error &&
+          (String(rpcRes.error.code || '') === 'PGRST202' ||
+            String(rpcRes.error.code || '') === '42883' ||
+            String(rpcRes.error.message || '').toLowerCase().includes('could not find the function'));
+
+        if (!rpcRes.error) {
+          return true;
+        }
+        if (!isMissingRpc) {
+          throw new Error(rpcRes.error.message || 'Erro ao atualizar status do usuário.');
+        }
+      }
+
       const { error } = await this._client
         .from('profiles')
         .update({ ativo: novoAtivo, updated_at: new Date().toISOString() })
@@ -887,7 +1005,7 @@
     }
 
     /**
-     * Remove um perfil de usuário (Exclusivo Master)
+     * Remove um usuário completamente de public.profiles e auth.users (Exclusivo Master)
      * @param {string} userId
      */
     async deleteUser(userId) {
@@ -906,6 +1024,26 @@
         return true;
       }
 
+      // Tenta primeiro excluir via RPC (remove de public.profiles E de auth.users)
+      const rpcRes = await this._client.rpc('admin_delete_user', {
+        p_user_id: userId
+      });
+
+      const isMissingRpc =
+        rpcRes.error &&
+        (String(rpcRes.error.code || '') === 'PGRST202' ||
+          String(rpcRes.error.code || '') === '42883' ||
+          String(rpcRes.error.message || '').toLowerCase().includes('could not find the function'));
+
+      if (!rpcRes.error) {
+        return true;
+      }
+
+      if (!isMissingRpc) {
+        throw new Error(rpcRes.error.message || 'Erro ao remover usuário no Supabase.');
+      }
+
+      // Fallback caso o script SQL ainda não tenha sido atualizado
       const { error } = await this._client
         .from('profiles')
         .delete()
@@ -918,7 +1056,42 @@
     }
 
     /**
-     * Reenvia link de convite / redefinição de senha
+     * Reenvia especificamente o e-mail de confirmação de cadastro (Confirm signup)
+     * @param {string} email
+     */
+    async resendConfirmationEmail(email) {
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      if (!cleanEmail) {
+        throw new Error('Informe o e-mail para reenviar a confirmação.');
+      }
+
+      if (!this.isLiveConfigured) {
+        return true;
+      }
+
+      const redirectUrl =
+        (window.SUPABASE_CONFIG && typeof window.SUPABASE_CONFIG.getRedirectUrl === 'function')
+          ? window.SUPABASE_CONFIG.getRedirectUrl()
+          : (window.location.origin || 'https://gestao-contas-cartorio.vercel.app');
+
+      const { error } = await this._client.auth.resend({
+        type: 'signup',
+        email: cleanEmail,
+        options: { emailRedirectTo: redirectUrl }
+      });
+
+      if (error) {
+        const msg = String(error.message || '');
+        if (msg.toLowerCase().includes('rate limit') || (msg.toLowerCase().includes('after') && msg.toLowerCase().includes('seconds'))) {
+          throw new Error('Aguarde 60 segundos antes de reenviar outro e-mail para este endereço.');
+        }
+        throw new Error(msg || 'Erro ao reenviar e-mail de confirmação.');
+      }
+      return true;
+    }
+
+    /**
+     * Reenvia link de convite / redefinição de senha (também confirma o e-mail no Supabase)
      * @param {string} email
      */
     async resendInviteLink(email) {

@@ -19,7 +19,9 @@
       origin.startsWith('https://') &&
       !origin.includes('localhost') &&
       !origin.includes('127.0.0.1');
-    const base = isHttpsProd ? origin + window.location.pathname : DEFAULT_APP_URL + '/';
+    const pathname = window.location.pathname || '/';
+    const normalizedPath = (pathname === '/' || pathname === '/index.html') ? '' : pathname.replace(/\/+$/, '');
+    const base = isHttpsProd ? (origin + normalizedPath) : DEFAULT_APP_URL;
     if (!querySuffix) return base;
     const sep = base.includes('?') ? '&' : '?';
     return base + sep + querySuffix.replace(/^[?&]/, '');
@@ -49,6 +51,7 @@
     if (window.supabase && typeof window.supabase.createClient === 'function') {
       client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
         auth: {
+          flowType: 'implicit',
           persistSession: true,
           autoRefreshToken: true,
           detectSessionInUrl: true,
@@ -72,6 +75,7 @@
     }
     return window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: {
+        flowType: 'implicit',
         persistSession: false,
         autoRefreshToken: false,
         detectSessionInUrl: false

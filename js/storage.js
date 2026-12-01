@@ -18,6 +18,11 @@
       this.budgetKey = 'contadiaria_budget_settings_v1';
       this.recurringKey = 'contadiaria_recurring_expenses_v1';
       this.billsTable = 'bills';
+      this.categoriesTable = 'categories';
+      this.holidaysTable = 'holidays';
+      this.recurringTable = 'recurring_bills';
+      this.settingsTable = 'app_settings';
+      this._realtimeChannel = null;
       this._init();
     }
 
@@ -571,30 +576,98 @@
     }
 
     /**
-     * Lê as configurações de usuário
-     * @returns {Promise<Object>}
+     * Helper genérico para ler uma chave JSONB da tabela `app_settings` no Supabase
+     * @private
      */
-    async getSettings() {
-      return new Promise((resolve) => {
-        try {
-          const raw = localStorage.getItem(this.settingsKey);
-          resolve(raw ? JSON.parse(raw) : { theme: 'system', monthlyBudget: 8000.00 });
-        } catch {
-          resolve({ theme: 'system', monthlyBudget: 8000.00 });
+    async _getRemoteSetting(key) {
+      const supabase = this._getSupabase();
+      if (!supabase) return { available: false, value: null };
+
+      const { data, error } = await supabase
+        .from(this.settingsTable)
+        .select('value')
+        .eq('key', key)
+        .maybeSingle();
+
+      if (error) {
+        if (this._isMissingTableError(error)) {
+          return { available: false, value: null };
         }
-      });
+        console.warn(`[StorageService] Aviso ao ler app_settings(${key}) no Supabase:`, error.message);
+        return { available: false, value: null };
+      }
+
+      return { available: true, value: data ? data.value : null };
     }
 
     /**
-     * Salva as configurações de usuário
+     * Helper genérico para gravar uma chave JSONB na tabela `app_settings` do Supabase
+     * @private
+     */
+    async _saveRemoteSetting(key, value) {
+      const supabase = this._getSupabase();
+      if (!supabase) return false;
+
+      const { error } = await supabase
+        .from(this.settingsTable)
+        .upsert(
+          {
+            key,
+            value,
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: 'key' }
+        );
+
+      if (error) {
+        if (this._isMissingTableError(error)) {
+          console.warn(`[StorageService] Tabela "app_settings" ainda não criada no Supabase. Execute supabase/schema.sql.`);
+          return false;
+        }
+        console.error(`[StorageService] Erro ao salvar app_settings(${key}) no Supabase:`, error);
+        throw new Error(error.message || 'Erro ao sincronizar configuração com o Supabase.');
+      }
+
+      return true;
+    }
+
+    /**
+     * Lê as configurações gerais (sincronizado com `app_settings` no Supabase)
+     * @returns {Promise<Object>}
+     */
+    async getSettings() {
+      const fallback = (() => {
+        try {
+          const raw = localStorage.getItem(this.settingsKey);
+          return raw ? JSON.parse(raw) : { theme: 'system', monthlyBudget: 8000.00, autoMarkOverdue: true };
+        } catch {
+          return { theme: 'system', monthlyBudget: 8000.00, autoMarkOverdue: true };
+        }
+      })();
+
+      const remote = await this._getRemoteSetting('general_settings');
+      if (remote.available) {
+        if (remote.value && typeof remote.value === 'object') {
+          localStorage.setItem(this.settingsKey, JSON.stringify(remote.value));
+          return remote.value;
+        }
+        try {
+          await this._saveRemoteSetting('general_settings', fallback);
+        } catch {}
+      }
+
+      return fallback;
+    }
+
+    /**
+     * Salva as configurações gerais (Supabase + espelho local)
      * @param {Object} settings
      * @returns {Promise<Object>}
      */
     async saveSettings(settings) {
-      return new Promise((resolve) => {
-        localStorage.setItem(this.settingsKey, JSON.stringify(settings));
-        resolve(settings);
-      });
+      localStorage.setItem(this.settingsKey, JSON.stringify(settings));
+      await this._saveRemoteSetting('general_settings', settings);
+      return settings;
     }
 
     // =========================================================================
@@ -683,42 +756,99 @@
     }
 
     // =========================================================================
-    // 2. GESTÃO DE FERIADOS (SJC, ESTADUAIS SP E NACIONAIS)
+    // 2. GESTÃO DE FERIADOS (SINCRONIZADO COM `public.holidays` NO SUPABASE)
     // =========================================================================
 
+    _mapRowToHoliday(row) {
+      if (!row) return null;
+      return {
+        id: String(row.id),
+        date: this._normalizeDateValue(row.date) || '',
+        name: String(row.name || '').trim(),
+        type: row.type || 'nacional'
+      };
+    }
+
+    _mapHolidayToRow(hol) {
+      const nowISO = new Date().toISOString();
+      return {
+        id: String(hol.id),
+        date: this._normalizeDateValue(hol.date),
+        name: String(hol.name || '').trim(),
+        type: hol.type || 'nacional',
+        updated_at: nowISO
+      };
+    }
+
     /**
-     * Retorna os feriados cadastrados (opcionalmente filtrados por ano)
+     * Retorna os feriados cadastrados (sincronizado com `public.holidays` no Supabase)
      * @param {number|string|null} year
      * @returns {Promise<Array<Object>>}
      */
     async getHolidays(year = null) {
-      return new Promise((resolve) => {
+      let holidays = null;
+      const supabase = this._getSupabase();
+
+      if (supabase) {
+        const { data, error } = await supabase
+          .from(this.holidaysTable)
+          .select('*')
+          .order('date', { ascending: true });
+
+        if (!error) {
+          if (Array.isArray(data) && data.length > 0) {
+            holidays = data.map((r) => this._mapRowToHoliday(r)).filter(Boolean);
+          } else {
+            // Tabela existe mas está vazia: semeia no Supabase com o cache local ou feriados padrão
+            const seedSource = this.getHolidaysSync();
+            const seedRows = (seedSource || []).map((h, idx) =>
+              this._mapHolidayToRow({
+                id: h.id || `hol_seed_${idx}_${h.date}`,
+                date: h.date,
+                name: h.name,
+                type: h.type || 'nacional'
+              })
+            );
+            if (seedRows.length > 0) {
+              const { error: seedErr } = await supabase
+                .from(this.holidaysTable)
+                .upsert(seedRows, { onConflict: 'id' });
+              if (!seedErr) {
+                holidays = seedRows.map((r) => this._mapRowToHoliday(r));
+              }
+            }
+          }
+        } else if (!this._isMissingTableError(error)) {
+          console.warn('[StorageService] Aviso ao carregar feriados do Supabase:', error.message);
+        }
+      }
+
+      if (!Array.isArray(holidays)) {
         try {
           const raw = localStorage.getItem(this.holidaysKey);
-          let holidays = raw ? JSON.parse(raw) : null;
+          holidays = raw ? JSON.parse(raw) : null;
           if (!Array.isArray(holidays) || holidays.length === 0) {
             holidays = [...(window.AppConfig.DEFAULT_HOLIDAYS || [])];
-            localStorage.setItem(this.holidaysKey, JSON.stringify(holidays));
           }
-          window.AppConfig._holidaysCache = holidays;
-
-          if (year !== null && year !== undefined && String(year) !== 'todos') {
-            const yStr = String(year);
-            holidays = holidays.filter((h) => h.date && h.date.startsWith(yStr));
-          }
-
-          // Ordena por data crescente
-          holidays.sort((a, b) => a.date.localeCompare(b.date));
-          resolve(holidays);
-        } catch (err) {
-          console.error('Erro ao ler feriados:', err);
-          resolve([]);
+        } catch {
+          holidays = [...(window.AppConfig.DEFAULT_HOLIDAYS || [])];
         }
-      });
+      }
+
+      holidays.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+      localStorage.setItem(this.holidaysKey, JSON.stringify(holidays));
+      window.AppConfig._holidaysCache = holidays;
+
+      if (year !== null && year !== undefined && String(year) !== 'todos') {
+        const yStr = String(year);
+        return holidays.filter((h) => h.date && h.date.startsWith(yStr));
+      }
+
+      return holidays;
     }
 
     /**
-     * Leitura síncrona dos feriados cadastrados
+     * Leitura síncrona dos feriados cadastrados (usa espelho em cache sincronizado do Supabase)
      * @returns {Array<Object>}
      */
     getHolidaysSync() {
@@ -737,29 +867,38 @@
     }
 
     /**
-     * Salva (cria ou atualiza) um feriado
+     * Salva (cria ou atualiza) um feriado diretamente no Supabase e atualiza o cache local
      * @param {Object} holiday
      * @returns {Promise<Object>}
      */
     async saveHoliday(holiday) {
-      const allHolidays = await this.getHolidays(null);
-      let saved = null;
-      if (holiday.id) {
-        const idx = allHolidays.findIndex((h) => h.id === holiday.id);
-        if (idx !== -1) {
-          allHolidays[idx] = { ...allHolidays[idx], ...holiday };
-          saved = allHolidays[idx];
-        } else {
-          holiday.id = 'hol_' + Date.now().toString(36);
-          allHolidays.push(holiday);
-          saved = holiday;
+      const saved = {
+        id: holiday.id || ('hol_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6)),
+        date: this._normalizeDateValue(holiday.date),
+        name: String(holiday.name || '').trim(),
+        type: holiday.type || 'nacional'
+      };
+
+      const supabase = this._getSupabase();
+      if (supabase) {
+        const { error } = await supabase
+          .from(this.holidaysTable)
+          .upsert([this._mapHolidayToRow(saved)], { onConflict: 'id' });
+
+        if (error && !this._isMissingTableError(error)) {
+          console.error('[StorageService] Erro ao salvar feriado no Supabase:', error);
+          throw new Error(error.message || 'Erro ao gravar feriado no Supabase.');
         }
-      } else {
-        holiday.id = 'hol_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6);
-        allHolidays.push(holiday);
-        saved = holiday;
       }
-      allHolidays.sort((a, b) => a.date.localeCompare(b.date));
+
+      const allHolidays = this.getHolidaysSync().slice();
+      const idx = allHolidays.findIndex((h) => h.id === saved.id);
+      if (idx !== -1) {
+        allHolidays[idx] = saved;
+      } else {
+        allHolidays.push(saved);
+      }
+      allHolidays.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
       localStorage.setItem(this.holidaysKey, JSON.stringify(allHolidays));
       window.AppConfig._holidaysCache = allHolidays;
       window.AppConfig.utils.reloadHolidays();
@@ -767,13 +906,25 @@
     }
 
     /**
-     * Remove um feriado pelo ID
+     * Remove um feriado pelo ID diretamente do Supabase e do cache local
      * @param {string} id
      * @returns {Promise<boolean>}
      */
     async deleteHoliday(id) {
-      const allHolidays = await this.getHolidays(null);
-      const filtered = allHolidays.filter((h) => h.id !== id);
+      const supabase = this._getSupabase();
+      if (supabase) {
+        const { error } = await supabase
+          .from(this.holidaysTable)
+          .delete()
+          .eq('id', id);
+
+        if (error && !this._isMissingTableError(error)) {
+          console.error('[StorageService] Erro ao remover feriado no Supabase:', error);
+          throw new Error(error.message || 'Erro ao excluir feriado no Supabase.');
+        }
+      }
+
+      const filtered = this.getHolidaysSync().filter((h) => h.id !== id);
       localStorage.setItem(this.holidaysKey, JSON.stringify(filtered));
       window.AppConfig._holidaysCache = filtered;
       window.AppConfig.utils.reloadHolidays();
@@ -781,82 +932,133 @@
     }
 
     /**
-     * Restaura os feriados padrão de São José dos Campos e do Brasil
+     * Restaura os feriados padrão de São José dos Campos e do Brasil no Supabase e cache local
      * @param {number|string|null} year
      * @returns {Promise<Array<Object>>}
      */
     async resetDefaultHolidays(year = null) {
-      const defaults = window.AppConfig.DEFAULT_HOLIDAYS || [];
+      const defaults = (window.AppConfig.DEFAULT_HOLIDAYS || []).map((h, idx) => ({
+        id: h.id || `hol_def_${idx}_${h.date}`,
+        date: h.date,
+        name: h.name,
+        type: h.type || 'nacional'
+      }));
+
+      const supabase = this._getSupabase();
+
       if (year && String(year) !== 'todos') {
         const yStr = String(year);
         const current = await this.getHolidays(null);
         const others = current.filter((h) => !h.date.startsWith(yStr));
         const defaultsForYear = defaults.filter((h) => h.date.startsWith(yStr));
         const merged = [...others, ...defaultsForYear].sort((a, b) => a.date.localeCompare(b.date));
+
+        if (supabase) {
+          const { error: delErr } = await supabase
+            .from(this.holidaysTable)
+            .delete()
+            .gte('date', `${yStr}-01-01`)
+            .lte('date', `${yStr}-12-31`);
+          if (delErr && !this._isMissingTableError(delErr)) {
+            throw new Error(delErr.message || 'Erro ao restaurar feriados no Supabase.');
+          }
+          if (!delErr && defaultsForYear.length > 0) {
+            const { error: insErr } = await supabase
+              .from(this.holidaysTable)
+              .upsert(defaultsForYear.map((h) => this._mapHolidayToRow(h)), { onConflict: 'id' });
+            if (insErr && !this._isMissingTableError(insErr)) {
+              throw new Error(insErr.message || 'Erro ao inserir feriados padrão no Supabase.');
+            }
+          }
+        }
+
         localStorage.setItem(this.holidaysKey, JSON.stringify(merged));
         window.AppConfig._holidaysCache = merged;
       } else {
+        if (supabase) {
+          const { error: delErr } = await supabase
+            .from(this.holidaysTable)
+            .delete()
+            .not('id', 'is', null);
+          if (delErr && !this._isMissingTableError(delErr)) {
+            throw new Error(delErr.message || 'Erro ao limpar feriados no Supabase.');
+          }
+          if (!delErr && defaults.length > 0) {
+            const { error: insErr } = await supabase
+              .from(this.holidaysTable)
+              .upsert(defaults.map((h) => this._mapHolidayToRow(h)), { onConflict: 'id' });
+            if (insErr && !this._isMissingTableError(insErr)) {
+              throw new Error(insErr.message || 'Erro ao restaurar feriados padrão no Supabase.');
+            }
+          }
+        }
+
         localStorage.setItem(this.holidaysKey, JSON.stringify(defaults));
         window.AppConfig._holidaysCache = defaults;
       }
+
       window.AppConfig.utils.reloadHolidays();
       return this.getHolidays(year);
     }
 
     /**
-     * Retorna os parâmetros de feriados e aviso prévio
+     * Retorna os parâmetros de feriados e aviso prévio (sincronizado com `app_settings`)
      * @returns {Promise<Object>}
      */
     async getHolidayParams() {
-      return new Promise((resolve) => {
-        try {
-          const raw = localStorage.getItem(this.holidayParamsKey);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed && typeof parsed === 'object') {
-              window.AppConfig.HOLIDAY_PARAMS = parsed;
-              return resolve(parsed);
-            }
+      const defaults = {
+        alertAdvanceBusinessDays: 2,
+        autoProrogateNonBusinessDays: true,
+        consideredTypes: ['municipal_sjc', 'estadual_sp', 'nacional', 'bancario_cartorio', 'facultativo'],
+        autoShowDailyPopup: true
+      };
+
+      let localParams = defaults;
+      try {
+        const raw = localStorage.getItem(this.holidayParamsKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            localParams = parsed;
           }
-          const defaults = {
-            alertAdvanceBusinessDays: 2,
-            autoProrogateNonBusinessDays: true,
-            consideredTypes: ['municipal_sjc', 'estadual_sp', 'nacional', 'bancario_cartorio', 'facultativo'],
-            autoShowDailyPopup: true
-          };
-          localStorage.setItem(this.holidayParamsKey, JSON.stringify(defaults));
-          window.AppConfig.HOLIDAY_PARAMS = defaults;
-          resolve(defaults);
-        } catch {
-          resolve(window.AppConfig.HOLIDAY_PARAMS || {
-            alertAdvanceBusinessDays: 2,
-            autoProrogateNonBusinessDays: true,
-            consideredTypes: ['municipal_sjc', 'estadual_sp', 'nacional', 'bancario_cartorio', 'facultativo'],
-            autoShowDailyPopup: true
-          });
         }
-      });
+      } catch {}
+
+      const remote = await this._getRemoteSetting('holiday_params');
+      if (remote.available) {
+        if (remote.value && typeof remote.value === 'object') {
+          localStorage.setItem(this.holidayParamsKey, JSON.stringify(remote.value));
+          window.AppConfig.HOLIDAY_PARAMS = remote.value;
+          return remote.value;
+        }
+        try {
+          await this._saveRemoteSetting('holiday_params', localParams);
+        } catch {}
+      }
+
+      localStorage.setItem(this.holidayParamsKey, JSON.stringify(localParams));
+      window.AppConfig.HOLIDAY_PARAMS = localParams;
+      return localParams;
     }
 
     /**
-     * Salva os parâmetros de feriados e aviso prévio
+     * Salva os parâmetros de feriados e aviso prévio (Supabase + cache local)
      * @param {Object} params
      * @returns {Promise<Object>}
      */
     async saveHolidayParams(params) {
-      return new Promise((resolve) => {
-        const clean = {
-          alertAdvanceBusinessDays: Math.max(1, Math.min(10, parseInt(params.alertAdvanceBusinessDays, 10) || 2)),
-          autoProrogateNonBusinessDays: params.autoProrogateNonBusinessDays !== false,
-          consideredTypes: Array.isArray(params.consideredTypes) && params.consideredTypes.length > 0
-            ? params.consideredTypes
-            : ['municipal_sjc', 'estadual_sp', 'nacional', 'bancario_cartorio', 'facultativo'],
-          autoShowDailyPopup: params.autoShowDailyPopup !== false
-        };
-        localStorage.setItem(this.holidayParamsKey, JSON.stringify(clean));
-        window.AppConfig.HOLIDAY_PARAMS = clean;
-        resolve(clean);
-      });
+      const clean = {
+        alertAdvanceBusinessDays: Math.max(1, Math.min(10, parseInt(params.alertAdvanceBusinessDays, 10) || 2)),
+        autoProrogateNonBusinessDays: params.autoProrogateNonBusinessDays !== false,
+        consideredTypes: Array.isArray(params.consideredTypes) && params.consideredTypes.length > 0
+          ? params.consideredTypes
+          : ['municipal_sjc', 'estadual_sp', 'nacional', 'bancario_cartorio', 'facultativo'],
+        autoShowDailyPopup: params.autoShowDailyPopup !== false
+      };
+      await this._saveRemoteSetting('holiday_params', clean);
+      localStorage.setItem(this.holidayParamsKey, JSON.stringify(clean));
+      window.AppConfig.HOLIDAY_PARAMS = clean;
+      return clean;
     }
 
     /**
@@ -870,153 +1072,259 @@
         consideredTypes: ['municipal_sjc', 'estadual_sp', 'nacional', 'bancario_cartorio', 'facultativo'],
         autoShowDailyPopup: true
       };
+      await this._saveRemoteSetting('holiday_params', defaults);
       localStorage.setItem(this.holidayParamsKey, JSON.stringify(defaults));
       window.AppConfig.HOLIDAY_PARAMS = defaults;
       return defaults;
     }
 
     // =========================================================================
-    // 3. GERENCIADOR DE DESPESAS (CATEGORIAS E ORÇAMENTO)
+    // 3. GERENCIADOR DE DESPESAS (CATEGORIAS, ORÇAMENTO E FIXAS NO SUPABASE)
     // =========================================================================
 
+    _mapRowToCategory(row) {
+      if (!row || !row.id) return null;
+      return {
+        id: String(row.id),
+        label: String(row.label || row.id).trim(),
+        icon: row.icon || 'tag',
+        color: row.color || '#059669',
+        badgeClass:
+          row.badge_class ||
+          row.badgeClass ||
+          'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800',
+        isCustom: row.is_custom !== false
+      };
+    }
+
+    _mapCategoryToRow(cat) {
+      return {
+        id: String(cat.id),
+        label: String(cat.label || cat.id).trim(),
+        icon: cat.icon || 'tag',
+        color: cat.color || '#059669',
+        badge_class:
+          cat.badgeClass ||
+          cat.badge_class ||
+          'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800',
+        is_custom: cat.isCustom !== false,
+        updated_at: new Date().toISOString()
+      };
+    }
+
     /**
-     * Retorna todas as categorias de despesas gerenciáveis
+     * Retorna todas as categorias de despesas gerenciáveis (sincronizado com `public.categories`)
      * @returns {Promise<Object>}
      */
     async getCategories() {
-      return new Promise((resolve) => {
+      let categoriesMap = null;
+      const supabase = this._getSupabase();
+
+      if (supabase) {
+        const { data, error } = await supabase
+          .from(this.categoriesTable)
+          .select('*')
+          .order('label', { ascending: true });
+
+        if (!error) {
+          if (Array.isArray(data) && data.length > 0) {
+            categoriesMap = {};
+            data.forEach((row) => {
+              const cat = this._mapRowToCategory(row);
+              if (cat) categoriesMap[cat.id] = cat;
+            });
+          } else {
+            // Tabela existe mas está vazia: semeia a partir do cache local ou padrões do AppConfig
+            let seedObj = window.AppConfig.CATEGORIES || {};
+            try {
+              const raw = localStorage.getItem(this.categoriesKey);
+              if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
+                  seedObj = parsed;
+                }
+              }
+            } catch {}
+
+            const seedRows = Object.entries(seedObj).map(([k, v]) =>
+              this._mapCategoryToRow({ ...v, id: v?.id || k })
+            );
+            if (seedRows.length > 0) {
+              const { error: seedErr } = await supabase
+                .from(this.categoriesTable)
+                .upsert(seedRows, { onConflict: 'id' });
+              if (!seedErr) {
+                categoriesMap = {};
+                seedRows.forEach((row) => {
+                  const cat = this._mapRowToCategory(row);
+                  if (cat) categoriesMap[cat.id] = cat;
+                });
+              }
+            }
+          }
+        } else if (!this._isMissingTableError(error)) {
+          console.warn('[StorageService] Aviso ao carregar categorias do Supabase:', error.message);
+        }
+      }
+
+      if (!categoriesMap) {
         try {
           const raw = localStorage.getItem(this.categoriesKey);
           if (raw !== null) {
             const parsed = JSON.parse(raw);
             if (parsed && typeof parsed === 'object') {
-              window.AppConfig.CATEGORIES = parsed;
-              return resolve(parsed);
+              categoriesMap = parsed;
             }
           }
-          // Se não houver no storage, inicializa com as categorias padrão e salva
-          localStorage.setItem(this.categoriesKey, JSON.stringify(window.AppConfig.CATEGORIES));
-          resolve(window.AppConfig.CATEGORIES);
-        } catch {
-          resolve(window.AppConfig.CATEGORIES || {});
+        } catch {}
+        if (!categoriesMap) {
+          categoriesMap = window.AppConfig.CATEGORIES || {};
         }
-      });
+      }
+
+      window.AppConfig.CATEGORIES = categoriesMap;
+      localStorage.setItem(this.categoriesKey, JSON.stringify(categoriesMap));
+      return categoriesMap;
     }
 
     /**
-     * Salva ou atualiza qualquer categoria (nome, ícone, cor)
+     * Salva ou atualiza qualquer categoria diretamente no Supabase e no cache local
      * @param {Object} catData
      * @returns {Promise<Object>}
      */
     async saveCategory(catData) {
-      try {
-        const categories = await this.getCategories();
-        let catId = catData.id;
+      const categories = await this.getCategories();
+      let catId = catData.id;
 
-        if (!catId) {
-          const slug = String(catData.label || '')
-            .toLowerCase()
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
-            .replace(/[^a-z0-9]/g, '_');
-          catId = 'cat_' + (slug || Date.now().toString(36));
-        }
-
-        const existing = categories[catId] || {};
-        const label = String(catData.label || existing.label || 'Nova Categoria').trim();
-        const icon = catData.icon || existing.icon || 'tag';
-        const color = catData.color || existing.color || '#059669';
-
-        const updatedCat = {
-          ...existing,
-          id: catId,
-          label,
-          icon,
-          color,
-          badgeClass: `bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800`,
-          isCustom: true
-        };
-
-        categories[catId] = updatedCat;
-        window.AppConfig.CATEGORIES = categories;
-        localStorage.setItem(this.categoriesKey, JSON.stringify(categories));
-        return updatedCat;
-      } catch (err) {
-        console.error('Erro ao salvar categoria:', err);
-        return null;
+      if (!catId) {
+        const slug = String(catData.label || '')
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]/g, '_');
+        catId = 'cat_' + (slug || Date.now().toString(36));
       }
+
+      const existing = categories[catId] || {};
+      const label = String(catData.label || existing.label || 'Nova Categoria').trim();
+      const icon = catData.icon || existing.icon || 'tag';
+      const color = catData.color || existing.color || '#059669';
+
+      const updatedCat = {
+        ...existing,
+        id: catId,
+        label,
+        icon,
+        color,
+        badgeClass:
+          existing.badgeClass ||
+          'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800',
+        isCustom: true
+      };
+
+      const supabase = this._getSupabase();
+      if (supabase) {
+        const { error } = await supabase
+          .from(this.categoriesTable)
+          .upsert([this._mapCategoryToRow(updatedCat)], { onConflict: 'id' });
+
+        if (error && !this._isMissingTableError(error)) {
+          console.error('[StorageService] Erro ao salvar categoria no Supabase:', error);
+          throw new Error(error.message || 'Erro ao gravar categoria no Supabase.');
+        }
+      }
+
+      categories[catId] = updatedCat;
+      window.AppConfig.CATEGORIES = categories;
+      localStorage.setItem(this.categoriesKey, JSON.stringify(categories));
+      return updatedCat;
     }
 
     /**
-     * Remove uma categoria de despesa (inclusive 'outros') e reatribui contas existentes para a primeira restante
+     * Remove uma categoria de despesa no Supabase e reatribui contas/fixas vinculadas
      * @param {string} catId
      * @returns {Promise<boolean>}
      */
     async deleteCategory(catId) {
-      try {
-        const categories = await this.getCategories();
-        if (!categories[catId]) {
-          return false;
-        }
-
-        delete categories[catId];
-        window.AppConfig.CATEGORIES = categories;
-        localStorage.setItem(this.categoriesKey, JSON.stringify(categories));
-
-        const remainingKeys = Object.keys(categories);
-        const fallbackCat = remainingKeys.length > 0 ? remainingKeys[0] : 'geral';
-
-        // Reatribui contas vinculadas a essa categoria (no Supabase e no cache local)
-        const supabase = this._getSupabase();
-        if (supabase) {
-          const { error: catErr } = await supabase
-            .from(this.billsTable)
-            .update({ category: fallbackCat, updated_at: new Date().toISOString() })
-            .eq('category', catId);
-          if (catErr) {
-            console.warn('[StorageService] Aviso ao reatribuir categoria no Supabase:', catErr.message);
-          }
-        }
-
-        const bills = this._getStoredBills();
-        let billsChanged = false;
-        bills.forEach((b) => {
-          if (b.category === catId) {
-            b.category = fallbackCat;
-            billsChanged = true;
-          }
-        });
-        if (billsChanged) {
-          localStorage.setItem(this.storageKey, JSON.stringify(bills));
-        }
-
-        // Reatribui despesas recorrentes vinculadas a essa categoria
-        try {
-          const rawRec = localStorage.getItem(this.recurringKey);
-          if (rawRec) {
-            const recs = JSON.parse(rawRec);
-            let recsChanged = false;
-            recs.forEach((r) => {
-              if (r.category === catId) {
-                r.category = fallbackCat;
-                recsChanged = true;
-              }
-            });
-            if (recsChanged) {
-              localStorage.setItem(this.recurringKey, JSON.stringify(recs));
-            }
-          }
-        } catch {}
-
-        return true;
-      } catch (err) {
-        console.error('Erro ao excluir categoria:', err);
+      const categories = await this.getCategories();
+      if (!categories[catId]) {
         return false;
       }
+
+      const supabase = this._getSupabase();
+      if (supabase) {
+        const { error } = await supabase
+          .from(this.categoriesTable)
+          .delete()
+          .eq('id', catId);
+
+        if (error && !this._isMissingTableError(error)) {
+          console.error('[StorageService] Erro ao excluir categoria no Supabase:', error);
+          throw new Error(error.message || 'Erro ao excluir categoria no Supabase.');
+        }
+      }
+
+      delete categories[catId];
+      window.AppConfig.CATEGORIES = categories;
+      localStorage.setItem(this.categoriesKey, JSON.stringify(categories));
+
+      const remainingKeys = Object.keys(categories);
+      const fallbackCat = remainingKeys.length > 0 ? remainingKeys[0] : 'geral';
+
+      // Reatribui contas e despesas fixas vinculadas a essa categoria no Supabase
+      if (supabase) {
+        const nowISO = new Date().toISOString();
+        const { error: catErr } = await supabase
+          .from(this.billsTable)
+          .update({ category: fallbackCat, updated_at: nowISO })
+          .eq('category', catId);
+        if (catErr) {
+          console.warn('[StorageService] Aviso ao reatribuir categoria em bills no Supabase:', catErr.message);
+        }
+
+        const { error: recCatErr } = await supabase
+          .from(this.recurringTable)
+          .update({ category: fallbackCat, updated_at: nowISO })
+          .eq('category', catId);
+        if (recCatErr && !this._isMissingTableError(recCatErr)) {
+          console.warn('[StorageService] Aviso ao reatribuir categoria em recurring_bills:', recCatErr.message);
+        }
+      }
+
+      const bills = this._getStoredBills();
+      let billsChanged = false;
+      bills.forEach((b) => {
+        if (b.category === catId) {
+          b.category = fallbackCat;
+          billsChanged = true;
+        }
+      });
+      if (billsChanged) {
+        localStorage.setItem(this.storageKey, JSON.stringify(bills));
+      }
+
+      try {
+        const rawRec = localStorage.getItem(this.recurringKey);
+        if (rawRec) {
+          const recs = JSON.parse(rawRec);
+          let recsChanged = false;
+          recs.forEach((r) => {
+            if (r.category === catId) {
+              r.category = fallbackCat;
+              recsChanged = true;
+            }
+          });
+          if (recsChanged) {
+            localStorage.setItem(this.recurringKey, JSON.stringify(recs));
+          }
+        }
+      } catch {}
+
+      return true;
     }
 
     /**
-     * Restaura as categorias padrão iniciais
+     * Restaura as categorias padrão iniciais (Supabase + cache local)
      * @returns {Promise<Object>}
      */
     async resetDefaultCategories() {
@@ -1079,103 +1387,160 @@
         }
       };
 
+      const supabase = this._getSupabase();
+      if (supabase) {
+        const rows = Object.values(defaults).map((c) => this._mapCategoryToRow(c));
+        const { error } = await supabase
+          .from(this.categoriesTable)
+          .upsert(rows, { onConflict: 'id' });
+        if (error && !this._isMissingTableError(error)) {
+          throw new Error(error.message || 'Erro ao restaurar categorias no Supabase.');
+        }
+      }
+
       localStorage.setItem(this.categoriesKey, JSON.stringify(defaults));
       window.AppConfig.CATEGORIES = defaults;
       return defaults;
     }
 
     /**
-     * Retorna configurações orçamentárias do cartório
+     * Retorna configurações orçamentárias do cartório (sincronizado com `app_settings`)
      * @returns {Promise<Object>}
      */
     async getBudgetSettings() {
-      return new Promise((resolve) => {
+      const localFallback = (() => {
         try {
           const raw = localStorage.getItem(this.budgetKey);
-          resolve(raw ? JSON.parse(raw) : { monthlyBudget: 8000.00, alertThreshold: 80, notes: '' });
+          return raw ? JSON.parse(raw) : { monthlyBudget: 8000.00, alertThreshold: 80, notes: '' };
         } catch {
-          resolve({ monthlyBudget: 8000.00, alertThreshold: 80, notes: '' });
+          return { monthlyBudget: 8000.00, alertThreshold: 80, notes: '' };
         }
-      });
+      })();
+
+      const remote = await this._getRemoteSetting('budget_settings');
+      if (remote.available) {
+        if (remote.value && typeof remote.value === 'object') {
+          localStorage.setItem(this.budgetKey, JSON.stringify(remote.value));
+          return remote.value;
+        }
+        try {
+          await this._saveRemoteSetting('budget_settings', localFallback);
+        } catch {}
+      }
+
+      return localFallback;
     }
 
     /**
-     * Salva as configurações orçamentárias
+     * Salva as configurações orçamentárias (Supabase + espelho local)
      * @param {Object} settings
      * @returns {Promise<Object>}
      */
     async saveBudgetSettings(settings) {
-      return new Promise((resolve) => {
-        localStorage.setItem(this.budgetKey, JSON.stringify(settings));
-        resolve(settings);
-      });
+      await this._saveRemoteSetting('budget_settings', settings);
+      localStorage.setItem(this.budgetKey, JSON.stringify(settings));
+      return settings;
+    }
+
+    _mapRowToRecurring(row) {
+      if (!row || !row.id) return null;
+      return {
+        id: String(row.id),
+        description: String(row.description || '').trim(),
+        amount: Number(row.amount) || 0,
+        dueDay: Math.min(31, Math.max(1, Number(row.due_day ?? row.dueDay) || 1)),
+        location: ['LD', 'REC', 'SE'].includes(row.location) ? row.location : 'LD',
+        category: row.category || 'outros',
+        paymentMethod: row.payment_method ?? row.paymentMethod ?? 'pix',
+        notes: String(row.notes || '').trim(),
+        createdAt: row.created_at ?? row.createdAt ?? new Date().toISOString(),
+        updatedAt: row.updated_at ?? row.updatedAt ?? new Date().toISOString()
+      };
+    }
+
+    _mapRecurringToRow(item) {
+      const nowISO = new Date().toISOString();
+      return {
+        id: String(item.id),
+        description: String(item.description || '').trim(),
+        amount: Number(item.amount) || 0,
+        due_day: Math.min(31, Math.max(1, parseInt(item.dueDay ?? item.due_day, 10) || 1)),
+        location: ['LD', 'REC', 'SE'].includes(item.location) ? item.location : 'LD',
+        category: item.category || 'outros',
+        payment_method: item.paymentMethod ?? item.payment_method ?? 'pix',
+        notes: String(item.notes || '').trim(),
+        updated_at: nowISO
+      };
     }
 
     /**
-     * Retorna a lista de despesas recorrentes cadastradas no repositório permanente
+     * Retorna a lista de despesas recorrentes (sincronizado com `public.recurring_bills`)
      * @returns {Promise<Array<Object>>}
      */
     async getRecurringBills() {
-      return new Promise((resolve) => {
+      let items = null;
+      const supabase = this._getSupabase();
+
+      if (supabase) {
+        const { data, error } = await supabase
+          .from(this.recurringTable)
+          .select('*')
+          .order('due_day', { ascending: true });
+
+        if (!error) {
+          if (Array.isArray(data) && data.length > 0) {
+            items = data.map((r) => this._mapRowToRecurring(r)).filter(Boolean);
+          } else {
+            // Se a tabela existe mas está vazia, migra itens existentes no cache local (se houver)
+            try {
+              const rawLocal = localStorage.getItem(this.recurringKey);
+              const localParsed = rawLocal ? JSON.parse(rawLocal) : null;
+              if (Array.isArray(localParsed) && localParsed.length > 0) {
+                const seedRows = localParsed.map((i) => this._mapRecurringToRow(i));
+                const { error: seedErr } = await supabase
+                  .from(this.recurringTable)
+                  .upsert(seedRows, { onConflict: 'id' });
+                if (!seedErr) {
+                  items = seedRows.map((r) => this._mapRowToRecurring(r));
+                }
+              } else {
+                items = [];
+              }
+            } catch {
+              items = [];
+            }
+          }
+        } else if (!this._isMissingTableError(error)) {
+          console.warn('[StorageService] Aviso ao carregar despesas fixas do Supabase:', error.message);
+        }
+      }
+
+      if (!Array.isArray(items)) {
         try {
           const raw = localStorage.getItem(this.recurringKey);
-          let items = raw ? JSON.parse(raw) : null;
-
-          if (!items || !Array.isArray(items)) {
-            // Se ainda não existir no repositório, verifica se há contas fixas no storage de lançamentos
-            // ou inicializa com a despesa fixa padrão (ex: Siscart)
-            const stored = this._getStoredBills();
-            const fixedFromBills = stored.filter((b) => b.expenseType === 'fixa' || b.description === 'Siscart');
-            
-            if (fixedFromBills.length > 0) {
-              items = fixedFromBills.map((b) => ({
-                id: 'rec_' + (b.id || Date.now().toString(36)),
-                description: b.description || 'Siscart',
-                amount: Number(b.amount) || 5000.23,
-                dueDay: b.dueDay || (b.dueDate ? parseInt(b.dueDate.split('-')[2], 10) : 9),
-                location: b.location === 'CG' ? 'LD' : (b.location || 'LD'),
-                category: b.category || 'moradia',
-                paymentMethod: b.paymentMethod || 'pix',
-                notes: b.notes || '',
-                createdAt: b.createdAt || new Date().toISOString()
-              }));
-            } else {
-              items = [
-                {
-                  id: 'rec_siscart_default',
-                  description: 'Siscart',
-                  amount: 5000.23,
-                  dueDay: 9,
-                  location: 'LD',
-                  category: 'moradia',
-                  paymentMethod: 'pix',
-                  notes: 'Software e sistema cartorário padrão',
-                  createdAt: new Date().toISOString()
-                }
-              ];
-            }
-            localStorage.setItem(this.recurringKey, JSON.stringify(items));
-          }
-
-          items.sort((a, b) => (Number(a.dueDay) || 0) - (Number(b.dueDay) || 0));
-          resolve(items);
-        } catch (err) {
-          console.error('Erro ao buscar despesas recorrentes:', err);
-          resolve([]);
+          items = raw ? JSON.parse(raw) : [];
+          if (!Array.isArray(items)) items = [];
+        } catch {
+          items = [];
         }
-      });
+      }
+
+      items.sort((a, b) => (Number(a.dueDay) || 0) - (Number(b.dueDay) || 0));
+      localStorage.setItem(this.recurringKey, JSON.stringify(items));
+      return items;
     }
 
     /**
-     * Salva (cria ou atualiza) uma despesa recorrente no repositório permanente
+     * Salva (cria ou atualiza) uma despesa recorrente diretamente no Supabase e no cache local
      * @param {Object} recurringData
      * @returns {Promise<Object>}
      */
     async saveRecurringBill(recurringData) {
-      const items = await this.getRecurringBills();
-      let saved = null;
-
-      const cleanItem = {
+      const nowISO = new Date().toISOString();
+      const saved = {
+        id:
+          recurringData.id ||
+          ('rec_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6)),
         description: String(recurringData.description || '').trim(),
         amount: Number(recurringData.amount) || 0,
         dueDay: Math.min(31, Math.max(1, parseInt(recurringData.dueDay, 10) || 1)),
@@ -1183,42 +1548,117 @@
         category: recurringData.category || 'outros',
         paymentMethod: recurringData.paymentMethod || 'pix',
         notes: String(recurringData.notes || '').trim(),
-        updatedAt: new Date().toISOString()
+        createdAt: recurringData.createdAt || nowISO,
+        updatedAt: nowISO
       };
 
-      if (recurringData.id) {
-        const idx = items.findIndex((i) => i.id === recurringData.id);
-        if (idx !== -1) {
-          items[idx] = { ...items[idx], ...cleanItem };
-          saved = items[idx];
-        } else {
-          cleanItem.id = recurringData.id;
-          cleanItem.createdAt = new Date().toISOString();
-          items.push(cleanItem);
-          saved = cleanItem;
+      const supabase = this._getSupabase();
+      if (supabase) {
+        const { error } = await supabase
+          .from(this.recurringTable)
+          .upsert([this._mapRecurringToRow(saved)], { onConflict: 'id' });
+
+        if (error && !this._isMissingTableError(error)) {
+          console.error('[StorageService] Erro ao salvar despesa fixa no Supabase:', error);
+          throw new Error(error.message || 'Erro ao gravar despesa fixa no Supabase.');
         }
-      } else {
-        cleanItem.id = 'rec_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6);
-        cleanItem.createdAt = new Date().toISOString();
-        items.push(cleanItem);
-        saved = cleanItem;
       }
 
-      items.sort((a, b) => a.dueDay - b.dueDay);
+      let items = [];
+      try {
+        const raw = localStorage.getItem(this.recurringKey);
+        items = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(items)) items = [];
+      } catch {}
+
+      const idx = items.findIndex((i) => i.id === saved.id);
+      if (idx !== -1) {
+        items[idx] = { ...items[idx], ...saved };
+      } else {
+        items.push(saved);
+      }
+      items.sort((a, b) => (Number(a.dueDay) || 0) - (Number(b.dueDay) || 0));
       localStorage.setItem(this.recurringKey, JSON.stringify(items));
       return saved;
     }
 
     /**
-     * Remove uma despesa recorrente do repositório pelo ID
+     * Remove uma despesa recorrente diretamente do Supabase e do cache local
      * @param {string} id
      * @returns {Promise<boolean>}
      */
     async deleteRecurringBill(id) {
-      const items = await this.getRecurringBills();
-      const filtered = items.filter((i) => i.id !== id);
-      localStorage.setItem(this.recurringKey, JSON.stringify(filtered));
+      const supabase = this._getSupabase();
+      if (supabase) {
+        const { error } = await supabase
+          .from(this.recurringTable)
+          .delete()
+          .eq('id', id);
+
+        if (error && !this._isMissingTableError(error)) {
+          console.error('[StorageService] Erro ao remover despesa fixa no Supabase:', error);
+          throw new Error(error.message || 'Erro ao excluir despesa fixa no Supabase.');
+        }
+      }
+
+      try {
+        const raw = localStorage.getItem(this.recurringKey);
+        const items = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(items)) {
+          const filtered = items.filter((i) => i.id !== id);
+          localStorage.setItem(this.recurringKey, JSON.stringify(filtered));
+        }
+      } catch {}
+
       return true;
+    }
+
+    /**
+     * Inscreve o aplicativo no Supabase Realtime para sincronizar alterações feitas
+     * por outros usuários ou em outras abas automaticamente
+     * @param {Function} onTableChange callback(tableName, payload)
+     */
+    subscribeRealtime(onTableChange) {
+      const supabase = this._getSupabase();
+      if (!supabase || typeof supabase.channel !== 'function') return;
+
+      this.unsubscribeRealtime();
+
+      const watchedTables = ['bills', 'profiles', 'categories', 'holidays', 'recurring_bills', 'app_settings'];
+      let channel = supabase.channel('contadiaria-db-sync');
+
+      watchedTables.forEach((table) => {
+        channel = channel.on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table },
+          (payload) => {
+            if (typeof onTableChange === 'function') {
+              onTableChange(table, payload);
+            }
+          }
+        );
+      });
+
+      channel.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          console.log('[StorageService] Sincronização em tempo real ativa com o Supabase.');
+        }
+      });
+
+      this._realtimeChannel = channel;
+    }
+
+    /**
+     * Encerra assinatura Realtime (usado no logout)
+     */
+    unsubscribeRealtime() {
+      const supabase = this._getSupabase();
+      if (this._realtimeChannel && supabase && typeof supabase.removeChannel === 'function') {
+        try {
+          supabase.removeChannel(this._realtimeChannel);
+        } catch {}
+      }
+      this._realtimeChannel = null;
     }
 
     /**

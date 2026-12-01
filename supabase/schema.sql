@@ -1,6 +1,7 @@
 -- =============================================================================
 -- SISTEMA DE GESTÃO DE PAGAMENTO DE CONTAS - 2º OFICIAL DE IMÓVEIS SJC
--- SCRIPT SQL COMPLETO: PERFIS (master/operator), RLS E TABELA BILLS (SUPABASE)
+-- SCRIPT SQL COMPLETO: PERFIS, CONTAS, CATEGORIAS, FERIADOS, FIXAS, PARÂMETROS,
+-- RLS, GRANTS, REALTIME E FUNÇÕES DE SINCRONIZAÇÃO COM AUTH.USERS (SUPABASE)
 -- =============================================================================
 
 -- =============================================================================
@@ -115,6 +116,90 @@ CREATE TRIGGER on_auth_user_created
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
 -- =============================================================================
+-- 1B. FUNÇÕES RPC ADMINISTRATIVAS (SINCRONIZAM public.profiles + auth.users)
+-- =============================================================================
+
+-- Atualiza nome, papel e status ativo em public.profiles E sincroniza metadados/bloqueio em auth.users
+CREATE OR REPLACE FUNCTION public.admin_update_user_profile(
+  p_user_id UUID,
+  p_nome TEXT,
+  p_role TEXT,
+  p_ativo BOOLEAN
+)
+RETURNS public.profiles
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
+DECLARE
+  v_clean_role TEXT;
+  v_updated public.profiles;
+BEGIN
+  IF NOT public.is_master() THEN
+    RAISE EXCEPTION 'Acesso negado: apenas administradores Master podem editar usuários.';
+  END IF;
+
+  IF p_user_id = auth.uid() AND p_ativo = false THEN
+    RAISE EXCEPTION 'Você não pode inativar seu próprio acesso Master.';
+  END IF;
+
+  v_clean_role := CASE WHEN lower(trim(COALESCE(p_role, 'operator'))) IN ('master', 'admin') THEN 'master' ELSE 'operator' END;
+
+  UPDATE public.profiles
+  SET
+    nome = trim(COALESCE(p_nome, nome)),
+    role = v_clean_role,
+    ativo = COALESCE(p_ativo, true),
+    updated_at = timezone('utc'::text, now())
+  WHERE id = p_user_id
+  RETURNING * INTO v_updated;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Usuário não encontrado em public.profiles.';
+  END IF;
+
+  -- Sincroniza metadados e status de bloqueio diretamente em auth.users
+  UPDATE auth.users
+  SET
+    raw_user_meta_data = COALESCE(raw_user_meta_data, '{}'::jsonb) || jsonb_build_object(
+      'nome', v_updated.nome,
+      'role', v_clean_role
+    ),
+    banned_until = CASE
+      WHEN v_updated.ativo = false THEN '2999-12-31 23:59:59+00'::timestamptz
+      ELSE NULL
+    END,
+    updated_at = timezone('utc'::text, now())
+  WHERE id = p_user_id;
+
+  RETURN v_updated;
+END;
+$$;
+
+-- Exclui o usuário completamente de public.profiles E de auth.users (apenas Master)
+CREATE OR REPLACE FUNCTION public.admin_delete_user(p_user_id UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
+BEGIN
+  IF NOT public.is_master() THEN
+    RAISE EXCEPTION 'Acesso negado: apenas administradores Master podem excluir usuários.';
+  END IF;
+
+  IF p_user_id = auth.uid() THEN
+    RAISE EXCEPTION 'Você não pode excluir seu próprio usuário Master.';
+  END IF;
+
+  DELETE FROM public.profiles WHERE id = p_user_id;
+  DELETE FROM auth.users WHERE id = p_user_id;
+
+  RETURN true;
+END;
+$$;
+
+-- =============================================================================
 -- 2. TABELA DE CONTAS A PAGAR (public.bills)
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS public.bills (
@@ -179,7 +264,6 @@ BEGIN
   END LOOP;
 END $$;
 
--- Políticas de RLS para public.bills (Master e Operator ativos podem ler, criar, editar e excluir)
 CREATE POLICY "Usuarios ativos podem visualizar contas"
 ON public.bills FOR SELECT TO authenticated
 USING (public.is_active_user());
@@ -198,17 +282,125 @@ ON public.bills FOR DELETE TO authenticated
 USING (public.is_active_user());
 
 -- =============================================================================
--- 3. PERMISSÕES EXPLÍCITAS (GRANTS) PARA O PAPEL AUTHENTICATED NO POSTGRES
+-- 3. TABELA DE CATEGORIAS DE DESPESAS (public.categories)
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS public.categories (
+  id TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  icon TEXT NOT NULL DEFAULT 'tag',
+  color TEXT NOT NULL DEFAULT '#059669',
+  badge_class TEXT NOT NULL DEFAULT '',
+  is_custom BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Usuarios ativos podem gerenciar categorias" ON public.categories;
+CREATE POLICY "Usuarios ativos podem gerenciar categorias"
+ON public.categories FOR ALL TO authenticated
+USING (public.is_active_user())
+WITH CHECK (public.is_active_user());
+
+-- =============================================================================
+-- 4. TABELA DE FERIADOS (public.holidays)
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS public.holidays (
+  id TEXT PRIMARY KEY,
+  date DATE NOT NULL,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'nacional',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+CREATE INDEX IF NOT EXISTS idx_holidays_date ON public.holidays (date);
+ALTER TABLE public.holidays ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Usuarios ativos podem gerenciar feriados" ON public.holidays;
+CREATE POLICY "Usuarios ativos podem gerenciar feriados"
+ON public.holidays FOR ALL TO authenticated
+USING (public.is_active_user())
+WITH CHECK (public.is_active_user());
+
+-- =============================================================================
+-- 5. TABELA DE DESPESAS FIXAS RECORRENTES (public.recurring_bills)
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS public.recurring_bills (
+  id TEXT PRIMARY KEY,
+  description TEXT NOT NULL,
+  amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  due_day INTEGER NOT NULL DEFAULT 1 CHECK (due_day BETWEEN 1 AND 31),
+  location TEXT NOT NULL DEFAULT 'LD' CHECK (location IN ('LD', 'REC', 'SE')),
+  category TEXT NOT NULL DEFAULT 'outros',
+  payment_method TEXT NOT NULL DEFAULT 'pix',
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+CREATE INDEX IF NOT EXISTS idx_recurring_bills_due_day ON public.recurring_bills (due_day);
+ALTER TABLE public.recurring_bills ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Usuarios ativos podem gerenciar despesas fixas" ON public.recurring_bills;
+CREATE POLICY "Usuarios ativos podem gerenciar despesas fixas"
+ON public.recurring_bills FOR ALL TO authenticated
+USING (public.is_active_user())
+WITH CHECK (public.is_active_user());
+
+-- =============================================================================
+-- 6. TABELA DE PARÂMETROS E CONFIGURAÇÕES GLOBAIS (public.app_settings)
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS public.app_settings (
+  key TEXT PRIMARY KEY,
+  value JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Usuarios ativos podem gerenciar configuracoes" ON public.app_settings;
+CREATE POLICY "Usuarios ativos podem gerenciar configuracoes"
+ON public.app_settings FOR ALL TO authenticated
+USING (public.is_active_user())
+WITH CHECK (public.is_active_user());
+
+-- =============================================================================
+-- 7. PERMISSÕES EXPLÍCITAS (GRANTS) PARA O PAPEL AUTHENTICATED NO POSTGRES
 -- =============================================================================
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.profiles TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.bills TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.categories TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.holidays TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.recurring_bills TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.app_settings TO authenticated;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_master() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_active_user() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_update_user_profile(UUID, TEXT, TEXT, BOOLEAN) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_delete_user(UUID) TO authenticated;
 
 -- =============================================================================
--- 4. SINCRONIZAR USUÁRIOS JÁ EXISTENTES E PROMOVER MASTER PRINCIPAL
+-- 8. REALTIME: HABILITA SINCRONIZAÇÃO EM TEMPO REAL ENTRE DISPOSITIVOS
+-- =============================================================================
+DO $$
+DECLARE
+  tbl TEXT;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY['bills', 'profiles', 'categories', 'holidays', 'recurring_bills', 'app_settings']
+  LOOP
+    BEGIN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', tbl);
+    EXCEPTION WHEN duplicate_object OR others THEN
+      NULL;
+    END;
+  END LOOP;
+END $$;
+
+-- =============================================================================
+-- 9. SINCRONIZAR USUÁRIOS JÁ EXISTENTES E PROMOVER MASTER PRINCIPAL
 -- =============================================================================
 INSERT INTO public.profiles (id, nome, email, role, ativo)
 SELECT
