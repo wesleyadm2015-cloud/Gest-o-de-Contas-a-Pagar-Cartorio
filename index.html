@@ -830,6 +830,19 @@
             </select>
           </div>
 
+          <!-- Ordenação por Valor (Menor para Maior / Maior para Menor) -->
+          <div class="w-full sm:w-auto min-w-[175px]">
+            <select
+              id="sort-by"
+              class="w-full py-1.5 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-emerald-300 dark:border-emerald-800 text-xs text-slate-800 dark:text-slate-100 font-semibold focus-ring cursor-pointer"
+              title="Ordenar despesas por valor"
+            >
+              <option value="paymentDate_desc">↕️ Ordenar: Padrão</option>
+              <option value="amount_asc">⬆️ Valor: Menor para Maior</option>
+              <option value="amount_desc">⬇️ Valor: Maior para Menor</option>
+            </select>
+          </div>
+
           <!-- Botão Único de Exportação com Menu Dropdown (PDF e CSV) -->
           <div class="relative inline-block text-left shrink-0 w-full sm:w-auto" id="export-dropdown-container">
             <button
@@ -3150,16 +3163,16 @@
   <!-- ========================================================================= -->
   <!-- SCRIPTS DA APLICAÇÃO (CARREGADOS NA ORDEM DE DEPENDÊNCIA)                 -->
   <!-- ========================================================================= -->
-  <script src="./js/supabaseConfig.js?v=20261201_periodlock"></script>
-  <script src="./js/authService.js?v=20261201_periodlock"></script>
-  <script src="./js/config.js?v=20261201_periodlock"></script>
-  <script src="./js/mockData.js?v=20261201_periodlock"></script>
-  <script src="./js/storage.js?v=20261201_periodlock"></script>
-  <script src="./js/billService.js?v=20261201_periodlock"></script>
-  <script src="./js/chartService.js?v=20261201_periodlock"></script>
-  <script src="./js/exportService.js?v=20261201_periodlock"></script>
-  <script src="./js/ui.js?v=20261201_periodlock"></script>
-  <script src="./js/app.js?v=20261201_periodlock"></script>
+  <script src="./js/supabaseConfig.js?v=20261201_sortval"></script>
+  <script src="./js/authService.js?v=20261201_sortval"></script>
+  <script src="./js/config.js?v=20261201_sortval"></script>
+  <script src="./js/mockData.js?v=20261201_sortval"></script>
+  <script src="./js/storage.js?v=20261201_sortval"></script>
+  <script src="./js/billService.js?v=20261201_sortval"></script>
+  <script src="./js/chartService.js?v=20261201_sortval"></script>
+  <script src="./js/exportService.js?v=20261201_sortval"></script>
+  <script src="./js/ui.js?v=20261201_sortval"></script>
+  <script src="./js/app.js?v=20261201_sortval"></script>
 
 </body>
 </html>

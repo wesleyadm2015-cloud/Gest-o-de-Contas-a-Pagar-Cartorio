@@ -1773,18 +1773,29 @@
      * @param {Object} options { isMonthReport, monthLabel, year, monthIndex }
      */
     openStatementModal(bills, kpis, options = {}) {
-      this.currentStatementData = { bills, kpis, options };
+      const originalBills = Array.isArray(options._originalBills) ? options._originalBills : [...(bills || [])];
+      const sortOrder = options.sortOrder || 'default';
+      let displayBills = [...originalBills];
+
+      if (sortOrder === 'amount_asc') {
+        displayBills.sort((a, b) => (Number(a.amount) || 0) - (Number(b.amount) || 0));
+      } else if (sortOrder === 'amount_desc') {
+        displayBills.sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0));
+      }
+
+      const nextOptions = { ...options, sortOrder, _originalBills: originalBills };
+      this.currentStatementData = { bills: displayBills, kpis, options: nextOptions };
       const modal = document.getElementById('statement-modal');
       const bodyEl = document.getElementById('statement-modal-body');
       if (!modal || !bodyEl) return;
 
-      const isCategoryReport = Boolean(options.isCategoryReport);
-      const isMonth = Boolean(options.isMonthReport);
-      const monthLabel = options.monthLabel || '';
+      const isCategoryReport = Boolean(nextOptions.isCategoryReport);
+      const isMonth = Boolean(nextOptions.isMonthReport);
+      const monthLabel = nextOptions.monthLabel || '';
       
       let title = '';
       if (isCategoryReport) {
-        const catName = options.categoryLabel || 'Categoria';
+        const catName = nextOptions.categoryLabel || 'Categoria';
         title = `RELATÓRIO INDEPENDENTE DE DESPESAS: ${catName.toUpperCase()}`;
       } else {
         const baseTitle = 'RELATÓRIO DE DESPESAS PARA PAGAR';
@@ -1799,9 +1810,9 @@
         titleEl.textContent = title;
       }
 
-      const enriched = window.BillService.enrichBills(bills, {
-        targetYear: options.year,
-        targetMonth: options.monthIndex
+      const enriched = window.BillService.enrichBills(displayBills, {
+        targetYear: nextOptions.year,
+        targetMonth: nextOptions.monthIndex
       });
 
       // Cálculos consolidados dos saldos das despesas
@@ -1884,12 +1895,26 @@
 
           <!-- 1. DETALHAMENTO DAS DESPESAS DO MÊS (ITEM A ITEM) -->
           <div class="space-y-2">
-            <div class="flex items-center justify-between px-1">
+            <div class="flex flex-wrap items-center justify-between gap-2 px-1">
               <h5 class="font-extrabold text-slate-800 dark:text-slate-200 text-xs uppercase tracking-wider flex items-center gap-1.5">
                 <i data-lucide="${isCategoryReport ? 'tag' : 'list-checks'}" class="w-4 h-4 text-emerald-600"></i>
-                <span>${isCategoryReport ? `Despesas Exclusivas da Categoria "${options.categoryLabel || ''}"` : 'Despesas Detalhadas'}</span>
+                <span>${isCategoryReport ? `Despesas Exclusivas da Categoria "${nextOptions.categoryLabel || ''}"` : 'Despesas Detalhadas'}</span>
               </h5>
-              <span class="text-[11px] text-slate-500">${isCategoryReport ? `Total de ${enriched.length} ${enriched.length === 1 ? 'despesa encontrada' : 'despesas encontradas'} no período de ${options.periodLabel || 'referência'}` : 'Todas as despesas do mês (pagas, pendentes e atrasadas)'}</span>
+              <div class="flex flex-wrap items-center gap-2.5">
+                <span class="text-[11px] text-slate-500">${isCategoryReport ? `Total de ${enriched.length} ${enriched.length === 1 ? 'despesa encontrada' : 'despesas encontradas'} no período de ${nextOptions.periodLabel || 'referência'}` : 'Todas as despesas do mês (pagas, pendentes e atrasadas)'}</span>
+                <div class="inline-flex items-center gap-1.5 print:hidden">
+                  <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-emerald-600 shrink-0"></i>
+                  <select
+                    id="statement-sort-select"
+                    class="py-1 px-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-emerald-300 dark:border-emerald-800 text-[11px] font-bold text-slate-800 dark:text-slate-100 focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+                    title="Ordenar despesas por valor"
+                  >
+                    <option value="default" ${sortOrder === 'default' ? 'selected' : ''}>Ordenar: Padrão</option>
+                    <option value="amount_asc" ${sortOrder === 'amount_asc' ? 'selected' : ''}>Valor: Menor para Maior</option>
+                    <option value="amount_desc" ${sortOrder === 'amount_desc' ? 'selected' : ''}>Valor: Maior para Menor</option>
+                  </select>
+                </div>
+              </div>
             </div>
 
             <div class="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs bg-white dark:bg-slate-900">
@@ -2157,6 +2182,17 @@
           </div>
         </div>
       `;
+
+      const sortSelect = document.getElementById('statement-sort-select');
+      if (sortSelect) {
+        sortSelect.addEventListener('change', (e) => {
+          const selectedOrder = e.target.value || 'default';
+          this.openStatementModal(originalBills, kpis, {
+            ...nextOptions,
+            sortOrder: selectedOrder
+          });
+        });
+      }
 
       modal.classList.remove('hidden');
       document.body.classList.add('overflow-hidden');

@@ -418,9 +418,9 @@
           case 'dueDate_desc':
             return new Date(b.dueDate).getTime() - new Date(a.dueDate).getTime();
           case 'amount_desc':
-            return b.amount - a.amount;
+            return (Number(b.amount) || 0) - (Number(a.amount) || 0);
           case 'amount_asc':
-            return a.amount - b.amount;
+            return (Number(a.amount) || 0) - (Number(b.amount) || 0);
           case 'description_asc':
             return a.description.localeCompare(b.description, 'pt-BR');
           default:
