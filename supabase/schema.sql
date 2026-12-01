@@ -343,27 +343,23 @@ USING (public.is_active_user())
 WITH CHECK (public.is_active_user());
 
 -- =============================================================================
--- 5. TABELA DE DESPESAS FIXAS RECORRENTES (public.recurring_bills)
+-- 5. TABELA DE DESPESAS FIXAS RECORRENTES (public.fixed_expenses)
 -- =============================================================================
-CREATE TABLE IF NOT EXISTS public.recurring_bills (
-  id TEXT PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS public.fixed_expenses (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   description TEXT NOT NULL,
-  amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
-  due_day INTEGER NOT NULL DEFAULT 1 CHECK (due_day BETWEEN 1 AND 31),
   location TEXT NOT NULL DEFAULT 'LD' CHECK (location IN ('LD', 'REC', 'SE')),
-  category TEXT NOT NULL DEFAULT 'outros',
-  payment_method TEXT NOT NULL DEFAULT 'pix',
-  notes TEXT NOT NULL DEFAULT '',
-  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+  category_id TEXT NOT NULL DEFAULT 'outros',
+  due_day INTEGER NOT NULL DEFAULT 1 CHECK (due_day BETWEEN 1 AND 31),
+  base_amount NUMERIC(12, 2) NOT NULL DEFAULT 0
 );
 
-CREATE INDEX IF NOT EXISTS idx_recurring_bills_due_day ON public.recurring_bills (due_day);
-ALTER TABLE public.recurring_bills ENABLE ROW LEVEL SECURITY;
+CREATE INDEX IF NOT EXISTS idx_fixed_expenses_due_day ON public.fixed_expenses (due_day, description);
+ALTER TABLE public.fixed_expenses ENABLE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS "Usuarios ativos podem gerenciar despesas fixas" ON public.recurring_bills;
+DROP POLICY IF EXISTS "Usuarios ativos podem gerenciar despesas fixas" ON public.fixed_expenses;
 CREATE POLICY "Usuarios ativos podem gerenciar despesas fixas"
-ON public.recurring_bills FOR ALL TO authenticated
+ON public.fixed_expenses FOR ALL TO authenticated
 USING (public.is_active_user())
 WITH CHECK (public.is_active_user());
 
@@ -392,7 +388,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.profiles TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.bills TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.categories TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.holidays TO authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.recurring_bills TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.fixed_expenses TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.app_settings TO authenticated;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_master() TO authenticated;
@@ -408,7 +404,7 @@ DO $$
 DECLARE
   tbl TEXT;
 BEGIN
-  FOREACH tbl IN ARRAY ARRAY['bills', 'profiles', 'categories', 'holidays', 'recurring_bills', 'app_settings']
+  FOREACH tbl IN ARRAY ARRAY['bills', 'profiles', 'categories', 'holidays', 'fixed_expenses', 'app_settings']
   LOOP
     BEGIN
       EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', tbl);

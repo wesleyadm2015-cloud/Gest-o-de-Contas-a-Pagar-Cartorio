@@ -47,6 +47,198 @@
     }
 
     /**
+     * Insere ou atualiza uma despesa fixa (`public.fixed_expenses`) no array em memória
+     * mantendo a ordenação por `dueDay` e `description`, sem precisar recarregar toda a tabela
+     * @param {Array<Object>} list
+     * @param {Object} savedItem
+     * @returns {Array<Object>}
+     */
+    upsertFixedExpenseInList(list = [], savedItem) {
+      const cloned = Array.isArray(list) ? [...list] : [];
+      if (!savedItem || !savedItem.id) return cloned;
+      const idx = cloned.findIndex((item) => String(item.id) === String(savedItem.id));
+      if (idx !== -1) {
+        cloned[idx] = { ...cloned[idx], ...savedItem };
+      } else {
+        cloned.push(savedItem);
+      }
+      return cloned.sort((a, b) => {
+        const dayDiff = (Number(a.dueDay ?? a.due_day) || 0) - (Number(b.dueDay ?? b.due_day) || 0);
+        if (dayDiff !== 0) return dayDiff;
+        return String(a.description || '').localeCompare(String(b.description || ''), 'pt-BR');
+      });
+    }
+
+    /**
+     * Remove uma despesa fixa do array em memória pelo ID (para atualização otimista)
+     * @param {Array<Object>} list
+     * @param {string} id
+     * @returns {Array<Object>}
+     */
+    removeFixedExpenseFromList(list = [], id) {
+      if (!id) return Array.isArray(list) ? [...list] : [];
+      return (Array.isArray(list) ? list : []).filter((item) => String(item.id) !== String(id));
+    }
+
+    /**
+     * Calcula o total mensal comprometido e a contagem das despesas fixas
+     * @param {Array<Object>} list
+     * @returns {{ totalMonthly: number, count: number }}
+     */
+    calculateFixedExpensesSummary(list = []) {
+      const safeList = Array.isArray(list) ? list : [];
+      const totalMonthly = safeList.reduce((sum, item) => sum + (Number(item.baseAmount ?? item.amount) || 0), 0);
+      return {
+        totalMonthly,
+        count: safeList.length
+      };
+    }
+
+    /**
+     * Filtra lançamentos do Portal Extrajudicial TJSP por competência (YYYY-MM), status, grupo e busca
+     * @param {Array<Object>} entries
+     * @param {Object} filters
+     * @returns {Array<Object>}
+     */
+    filterPortalExpenses(entries = [], filters = {}) {
+      const list = Array.isArray(entries) ? entries : [];
+      const periodKey = filters.periodKey || '';
+      const status = filters.status || 'todos';
+      const group = filters.group || 'todos';
+      const search = String(filters.search || '').trim().toLowerCase();
+      const rubricas = window.AppConfig.PORTAL_TJSP_RUBRICAS || [];
+
+      return list
+        .filter((item) => {
+          if (periodKey && item.competence !== periodKey) return false;
+          if (status !== 'todos' && (item.portalStatus || 'pendente') !== status) return false;
+
+          const rubricaMeta = rubricas.find((r) => r.id === item.rubricaId) || null;
+          const itemGroup = rubricaMeta ? rubricaMeta.group : (item.group || 'custeio');
+          if (group !== 'todos' && itemGroup !== group) return false;
+
+          if (search) {
+            const hay = [
+              item.description,
+              item.supplier,
+              item.invoiceNumber,
+              item.protocolNumber,
+              item.rubricaId,
+              rubricaMeta?.label,
+              item.notes
+            ]
+              .filter(Boolean)
+              .join(' ')
+              .toLowerCase();
+            if (!hay.includes(search)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => String(a.expenseDate || '').localeCompare(String(b.expenseDate || '')));
+    }
+
+    /**
+     * Calcula indicadores (KPIs) da competência do Portal Extrajudicial TJSP
+     * @param {Array<Object>} periodEntries
+     * @returns {Object}
+     */
+    calculatePortalKPIs(periodEntries = []) {
+      const list = Array.isArray(periodEntries) ? periodEntries : [];
+      let totalAmount = 0;
+      let pendingAmount = 0;
+      let pendingCount = 0;
+      let launchedAmount = 0;
+      let launchedCount = 0;
+      let withInvoiceCount = 0;
+      let withoutInvoiceCount = 0;
+
+      list.forEach((item) => {
+        const amt = Number(item.amount) || 0;
+        totalAmount += amt;
+        const st = item.portalStatus || 'pendente';
+        if (st === 'lancado' || st === 'conferido') {
+          launchedAmount += amt;
+          launchedCount++;
+        } else {
+          pendingAmount += amt;
+          pendingCount++;
+        }
+        if (String(item.invoiceNumber || '').trim()) {
+          withInvoiceCount++;
+        } else {
+          withoutInvoiceCount++;
+        }
+      });
+
+      const completionPct = list.length > 0 ? Math.round((launchedCount / list.length) * 100) : 0;
+
+      return {
+        totalCount: list.length,
+        totalAmount,
+        pendingAmount,
+        pendingCount,
+        launchedAmount,
+        launchedCount,
+        completionPct,
+        withInvoiceCount,
+        withoutInvoiceCount
+      };
+    }
+
+    /**
+     * Agrupa as despesas da competência pelas rubricas do Plano de Contas TJSP
+     * @param {Array<Object>} periodEntries
+     * @returns {Array<Object>}
+     */
+    groupPortalExpensesByRubrica(periodEntries = []) {
+      const list = Array.isArray(periodEntries) ? periodEntries : [];
+      const rubricas = window.AppConfig.PORTAL_TJSP_RUBRICAS || [];
+      const groupsMeta = window.AppConfig.PORTAL_TJSP_GROUPS || {};
+      const map = {};
+
+      list.forEach((item) => {
+        const rubricaId = item.rubricaId || '2.05';
+        const rubricaMeta = rubricas.find((r) => r.id === rubricaId) || {
+          id: rubricaId,
+          group: 'custeio',
+          label: `${rubricaId} - Rubrica TJSP`
+        };
+        const groupMeta = groupsMeta[rubricaMeta.group] || {
+          id: rubricaMeta.group,
+          label: 'Despesas da Serventia',
+          shortLabel: 'Geral',
+          badgeClass: 'bg-slate-100 text-slate-700 border-slate-200'
+        };
+
+        if (!map[rubricaId]) {
+          map[rubricaId] = {
+            rubricaId,
+            rubricaLabel: rubricaMeta.label,
+            groupId: groupMeta.id,
+            groupLabel: groupMeta.label,
+            groupShortLabel: groupMeta.shortLabel,
+            groupBadgeClass: groupMeta.badgeClass,
+            total: 0,
+            count: 0,
+            launchedCount: 0,
+            pendingCount: 0
+          };
+        }
+
+        const amt = Number(item.amount) || 0;
+        map[rubricaId].total += amt;
+        map[rubricaId].count += 1;
+        if (item.portalStatus === 'lancado' || item.portalStatus === 'conferido') {
+          map[rubricaId].launchedCount += 1;
+        } else {
+          map[rubricaId].pendingCount += 1;
+        }
+      });
+
+      return Object.values(map).sort((a, b) => String(a.rubricaId).localeCompare(String(b.rubricaId)));
+    }
+
+    /**
      * Calcula o status efetivo da conta com base na data de vencimento efetivo e pagamento
      * Considera feriados e fins de semana para não marcar como atrasadas contas cujo vencimento prorrogou
      * @param {Object} bill

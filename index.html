@@ -554,7 +554,21 @@
             <span id="sidebar-count-categories" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 shrink-0 min-w-[22px] text-center">0</span>
           </button>
 
-          <!-- 4. Criação e Gestão de Usuários (Exclusivo Master) -->
+          <!-- 4. Portal Extrajudicial (TJSP) -->
+          <button
+            type="button"
+            id="sidebar-btn-portal-extrajudicial"
+            class="sidebar-nav-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 transition-colors cursor-pointer text-left"
+            title="Gerenciador de despesas para lançamento no Portal do Extrajudicial do TJSP (Plano de Contas CGJ-SP)"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <i data-lucide="landmark" class="w-4 h-4 text-indigo-600 shrink-0"></i>
+              <span class="leading-snug">Portal Extrajudicial</span>
+            </div>
+            <span id="sidebar-count-portal-extrajudicial" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 shrink-0 min-w-[22px] text-center">0</span>
+          </button>
+
+          <!-- 5. Criação e Gestão de Usuários (Exclusivo Master) -->
           <button
             type="button"
             id="sidebar-btn-users"
@@ -2104,6 +2118,393 @@
       </div>
     </div>
 
+    <!-- ========================================================================= -->
+    <!-- VIEW 7: PORTAL EXTRAJUDICIAL — TJSP (GERENCIADOR DE DESPESAS CGJ-SP)      -->
+    <!-- ========================================================================= -->
+    <div id="view-portal-extrajudicial" class="hidden space-y-3">
+      <!-- Cabeçalho da Página -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0">
+            <i data-lucide="landmark" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+              <span>Portal Extrajudicial — TJSP</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">
+                Plano de Contas CGJ-SP
+              </span>
+            </h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">
+              Controle de despesas para lançamento no Portal do Extrajudicial do Tribunal de Justiça de SP (Livro Diário Auxiliar • Comunicado CG nº 43/2023 • Prov. CNJ nº 149/2023)
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0 flex-wrap">
+          <a
+            href="https://www.extrajudicial.tjsp.jus.br"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all shadow-2xs active:scale-95"
+            title="Abrir o site oficial do Portal do Extrajudicial do TJSP em nova aba"
+          >
+            <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+            <span>Abrir Portal TJSP</span>
+          </a>
+          <button
+            type="button"
+            class="btn-nav-back-contas inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-slate-700 hover:text-emerald-700 transition-all cursor-pointer shadow-2xs active:scale-95"
+          >
+            <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+            <span>Voltar para Contas a Pagar</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Diretrizes Normativas TJSP / CGJ-SP -->
+      <div class="p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/50 flex items-start gap-3">
+        <div class="w-8 h-8 rounded-lg bg-indigo-100 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0 mt-0.5">
+          <i data-lucide="scale" class="w-4 h-4"></i>
+        </div>
+        <div class="text-[11px] text-indigo-950 dark:text-indigo-200 leading-relaxed space-y-0.5">
+          <div class="font-bold flex items-center gap-2 flex-wrap">
+            <span>Regras Oficiais de Lançamento (NSCGJ Cap. XIII • Comunicado CG nº 43/2023 • Prov. CNJ nº 149/2023)</span>
+          </div>
+          <p class="text-indigo-900/85 dark:text-indigo-300/90">
+            Classifique cada gasto estritamente nas <strong>rubricas específicas do Plano de Contas</strong> — a opção genérica <em>"Outras Despesas"</em> foi inabilitada no Portal TJSP (novas rubricas somente via <code class="font-mono font-bold">dicoge5portal@tjsp.jus.br</code>). Lance apenas despesas diretamente vinculadas ao serviço delegado e mantenha as Notas Fiscais/recibos arquivados para correição.
+          </p>
+        </div>
+      </div>
+
+      <!-- KPIs da Competência -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div class="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs">
+          <div class="flex items-center justify-between text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+            <span>Total da Competência</span>
+            <i data-lucide="wallet" class="w-3.5 h-3.5 text-indigo-500"></i>
+          </div>
+          <div id="portal-kpi-total-amount" class="text-lg font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">R$ 0,00</div>
+          <div class="text-[10px] text-slate-500 mt-0.5" id="portal-kpi-total-count">0 despesas vinculadas</div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 p-3 rounded-xl border border-amber-200/80 dark:border-amber-900/50 shadow-2xs">
+          <div class="flex items-center justify-between text-[10px] font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
+            <span>Pendentes no Portal</span>
+            <i data-lucide="clock" class="w-3.5 h-3.5 text-amber-500"></i>
+          </div>
+          <div id="portal-kpi-pending-amount" class="text-lg font-extrabold text-amber-700 dark:text-amber-300 tabular-nums mt-0.5">R$ 0,00</div>
+          <div class="text-[10px] text-amber-700/80 dark:text-amber-400/80 mt-0.5" id="portal-kpi-pending-count">0 aguardando digitação</div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 p-3 rounded-xl border border-emerald-200/80 dark:border-emerald-900/50 shadow-2xs">
+          <div class="flex items-center justify-between text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
+            <span>Lançadas / Conferidas</span>
+            <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-500"></i>
+          </div>
+          <div id="portal-kpi-launched-amount" class="text-lg font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5">R$ 0,00</div>
+          <div class="text-[10px] text-emerald-700/80 dark:text-emerald-400/80 mt-0.5" id="portal-kpi-launched-pct">0% concluído (0 itens)</div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs">
+          <div class="flex items-center justify-between text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+            <span>Comprovantes (NF / Doc)</span>
+            <i data-lucide="file-check-2" class="w-3.5 h-3.5 text-sky-500"></i>
+          </div>
+          <div id="portal-kpi-invoice-count" class="text-lg font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">0 / 0</div>
+          <div class="text-[10px] text-slate-500 mt-0.5" id="portal-kpi-invoice-alert">Todos com comprovante</div>
+        </div>
+      </div>
+
+      <!-- Abas Internas: Lançamentos vs Resumo por Rubrica & Checklist -->
+      <div class="flex items-center gap-1 bg-white dark:bg-slate-900 px-4 pt-3 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xs">
+        <button
+          type="button"
+          id="tab-btn-portal-entries"
+          class="tab-portal-btn px-4 py-2.5 rounded-t-xl text-xs font-bold border-b-2 border-indigo-600 text-indigo-900 dark:text-indigo-300 bg-indigo-50/60 dark:bg-indigo-950/30 flex items-center gap-1.5 cursor-pointer transition-colors"
+          data-tab="entries"
+        >
+          <i data-lucide="list-checks" class="w-3.5 h-3.5"></i>
+          <span>Lançamentos da Competência</span>
+        </button>
+
+        <button
+          type="button"
+          id="tab-btn-portal-summary"
+          class="tab-portal-btn px-4 py-2.5 rounded-t-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 border-b-2 border-transparent flex items-center gap-1.5 cursor-pointer transition-colors"
+          data-tab="summary"
+        >
+          <i data-lucide="table-properties" class="w-3.5 h-3.5"></i>
+          <span>Resumo por Rubrica TJSP & Checklist</span>
+          <span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">
+            Balancete
+          </span>
+        </button>
+      </div>
+
+      <!-- Conteúdo Principal -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4">
+        <!-- Barra de Competência e Ações -->
+        <div class="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+              <i data-lucide="calendar" class="w-3.5 h-3.5 text-indigo-600"></i>
+              <span>Competência:</span>
+            </span>
+            <select
+              id="portal-filter-month"
+              class="px-2.5 py-1.5 text-xs font-bold rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white cursor-pointer"
+            >
+              <option value="0">Janeiro</option>
+              <option value="1">Fevereiro</option>
+              <option value="2">Março</option>
+              <option value="3">Abril</option>
+              <option value="4">Maio</option>
+              <option value="5">Junho</option>
+              <option value="6">Julho</option>
+              <option value="7">Agosto</option>
+              <option value="8">Setembro</option>
+              <option value="9">Outubro</option>
+              <option value="10">Novembro</option>
+              <option value="11">Dezembro</option>
+            </select>
+            <select
+              id="portal-filter-year"
+              class="px-2.5 py-1.5 text-xs font-bold rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white cursor-pointer"
+            >
+              <option value="2024">2024</option>
+              <option value="2025">2025</option>
+              <option value="2026" selected>2026</option>
+              <option value="2027">2027</option>
+              <option value="2028">2028</option>
+            </select>
+          </div>
+
+          <div class="flex items-center gap-2 flex-wrap">
+            <select
+              id="portal-import-scope"
+              class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 cursor-pointer"
+              title="Escolha quais contas do mês importar de Contas a Pagar"
+            >
+              <option value="LD">Origem: Somente LD (Livro Diário)</option>
+              <option value="ALL">Origem: Todas as Contas do Mês</option>
+            </select>
+
+            <button
+              type="button"
+              id="btn-import-bills-to-portal"
+              class="px-3 py-1.5 rounded-lg border border-indigo-300 dark:border-indigo-800 bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-slate-700 text-indigo-800 dark:text-indigo-200 font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+              title="Importa automaticamente as despesas de Contas a Pagar desta competência sem duplicar"
+            >
+              <i data-lucide="download-cloud" class="w-3.5 h-3.5"></i>
+              <span>Importar do Mês</span>
+            </button>
+
+            <button
+              type="button"
+              id="btn-open-portal-expense-modal"
+              class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+            >
+              <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+              <span>+ Nova Despesa do Portal</span>
+            </button>
+
+            <button
+              type="button"
+              id="btn-copy-portal-summary"
+              class="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+              title="Copiar resumo consolidado por rubrica TJSP"
+            >
+              <i data-lucide="copy" class="w-3.5 h-3.5 text-emerald-600"></i>
+              <span>Copiar Resumo</span>
+            </button>
+
+            <button
+              type="button"
+              id="btn-export-portal-csv"
+              class="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+              title="Exportar planilha CSV (Excel) para conferência do balancete TJSP"
+            >
+              <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-emerald-600"></i>
+              <span>Exportar CSV</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- SUB-ABA 1: LANÇAMENTOS DA COMPETÊNCIA -->
+        <div id="tab-content-portal-entries" class="space-y-3">
+          <!-- Filtros -->
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <div class="relative flex-1 min-w-[200px]">
+              <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              <input
+                type="text"
+                id="portal-search-input"
+                placeholder="Buscar por descrição, fornecedor, NF, rubrica ou protocolo..."
+                class="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+
+            <select
+              id="portal-filter-group"
+              class="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+            >
+              <option value="todos">Todos os Grupos TJSP</option>
+              <option value="pessoal">1. Pessoal e Encargos</option>
+              <option value="custeio">2. Custeio e Manutenção</option>
+              <option value="tecnologia">3. Tecnologia e Acervo</option>
+              <option value="tributos">4. Tributos e Taxas</option>
+              <option value="investimentos">5. Investimentos e Obras</option>
+            </select>
+
+            <select
+              id="portal-filter-status"
+              class="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+            >
+              <option value="todos">Todos os Status no Portal</option>
+              <option value="pendente">Pendente de Lançamento</option>
+              <option value="lancado">Lançado no Portal TJSP</option>
+              <option value="conferido">Conferido / Protocolado</option>
+            </select>
+
+            <button
+              type="button"
+              id="btn-mark-all-portal-launched"
+              class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
+              title="Marca todas as despesas pendentes desta competência como Lançadas no Portal TJSP"
+            >
+              <i data-lucide="check-check" class="w-3.5 h-3.5"></i>
+              <span>Marcar Pendentes como Lançadas</span>
+            </button>
+          </div>
+
+          <!-- Tabela de Despesas do Portal -->
+          <div class="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs">
+            <div class="overflow-x-auto max-h-[460px]">
+              <table class="w-full text-xs text-left" id="portal-expenses-table">
+                <thead class="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 sticky top-0 z-10 border-b border-slate-200 dark:border-slate-800">
+                  <tr>
+                    <th class="py-2.5 px-3 font-semibold whitespace-nowrap">Data</th>
+                    <th class="py-2.5 px-3 font-semibold">Descrição / Fornecedor</th>
+                    <th class="py-2.5 px-3 font-semibold">Rubrica TJSP (Plano de Contas)</th>
+                    <th class="py-2.5 px-3 font-semibold text-center whitespace-nowrap">NF / Comprovante</th>
+                    <th class="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Valor</th>
+                    <th class="py-2.5 px-3 font-semibold text-center whitespace-nowrap">Status no Portal TJSP</th>
+                    <th class="py-2.5 px-3 font-semibold text-center whitespace-nowrap">Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="portal-expenses-table-body" class="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
+                  <!-- Injetado dinamicamente via JS -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB-ABA 2: RESUMO POR RUBRICA TJSP & CHECKLIST MENSAL -->
+        <div id="tab-content-portal-summary" class="hidden space-y-4">
+          <!-- Tabela Consolidada por Rubrica (Para Digitação Rápida no Portal TJSP) -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <h4 class="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+                <i data-lucide="layers" class="w-3.5 h-3.5 text-indigo-600"></i>
+                <span>Totais Consolidados por Rubrica do Plano de Contas TJSP</span>
+              </h4>
+              <span class="text-[11px] text-slate-500">Clique no botão copiar ao lado do valor para digitar rapidamente no Portal do Extrajudicial</span>
+            </div>
+
+            <div class="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs">
+              <div class="overflow-x-auto">
+                <table class="w-full text-xs text-left">
+                  <thead class="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th class="py-2.5 px-3 font-semibold">Grupo Contábil</th>
+                      <th class="py-2.5 px-3 font-semibold">Rubrica Oficial TJSP</th>
+                      <th class="py-2.5 px-3 font-semibold text-center">Lançamentos</th>
+                      <th class="py-2.5 px-3 font-semibold text-center">Situação</th>
+                      <th class="py-2.5 px-3 font-semibold text-right">Total da Rubrica</th>
+                      <th class="py-2.5 px-3 font-semibold text-center">Copiar</th>
+                    </tr>
+                  </thead>
+                  <tbody id="portal-rubrica-summary-body" class="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
+                    <!-- Injetado dinamicamente via JS -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Checklist Mensal de Prestação de Contas e Protocolo TJSP -->
+          <form id="portal-checklist-form" class="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <h4 class="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+                <i data-lucide="clipboard-check" class="w-4 h-4 text-emerald-600"></i>
+                <span>Checklist de Conferência & Protocolo da Competência</span>
+              </h4>
+              <span id="portal-checklist-period-label" class="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">
+                Competência
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+              <label class="flex items-start gap-2 p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                <input type="checkbox" id="portal-chk-livro-diario" class="mt-0.5 w-4 h-4 rounded accent-emerald-600 cursor-pointer" />
+                <span><strong>Livro Diário Auxiliar conferido</strong> (receitas x despesas batem com o caixa da serventia)</span>
+              </label>
+
+              <label class="flex items-start gap-2 p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                <input type="checkbox" id="portal-chk-comprovantes" class="mt-0.5 w-4 h-4 rounded accent-emerald-600 cursor-pointer" />
+                <span><strong>Notas Fiscais e recibos hábeis arquivados</strong> em ordem cronológica para correição</span>
+              </label>
+
+              <label class="flex items-start gap-2 p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                <input type="checkbox" id="portal-chk-rubricas" class="mt-0.5 w-4 h-4 rounded accent-emerald-600 cursor-pointer" />
+                <span><strong>Rubricas padronizadas aplicadas</strong> (Comunicado CG nº 43/2023, sem uso de "Outras Despesas")</span>
+              </label>
+
+              <label class="flex items-start gap-2 p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                <input type="checkbox" id="portal-chk-transmitido" class="mt-0.5 w-4 h-4 rounded accent-emerald-600 cursor-pointer" />
+                <span><strong>Declaração transmitida no Portal do Extrajudicial TJSP</strong> e recibo/balancete salvo</span>
+              </label>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200 dark:border-slate-700">
+              <div>
+                <label for="portal-meta-protocol" class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Nº do Protocolo / Recibo TJSP
+                </label>
+                <input
+                  type="text"
+                  id="portal-meta-protocol"
+                  placeholder="Ex: TJSP-2026-004821"
+                  class="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                />
+              </div>
+              <div>
+                <label for="portal-meta-sent-date" class="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Data de Transmissão no Portal
+                </label>
+                <input
+                  type="date"
+                  id="portal-meta-sent-date"
+                  class="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                />
+              </div>
+              <div class="flex items-end justify-end">
+                <button
+                  type="submit"
+                  id="btn-save-portal-checklist"
+                  class="w-full sm:w-auto px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+                >
+                  <i data-lucide="save" class="w-3.5 h-3.5"></i>
+                  <span>Salvar Conferência</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
 
 
 
@@ -3012,6 +3413,184 @@
   </div>
 
   <!-- ========================================================================= -->
+  <!-- MODAL: CADASTRAR / EDITAR DESPESA DO PORTAL EXTRAJUDICIAL (TJSP)          -->
+  <!-- ========================================================================= -->
+  <div
+    id="portal-expense-modal"
+    style="z-index: 9999;"
+    class="hidden fixed inset-0 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-xs modal-backdrop overflow-y-auto"
+  >
+    <div class="bg-white dark:bg-slate-900 w-full max-w-xl rounded-2xl shadow-2xl border border-indigo-200 dark:border-indigo-900/60 p-5 sm:p-6 animate-modal-in my-auto space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0 border border-indigo-200 dark:border-indigo-800">
+            <i data-lucide="landmark" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-slate-900 dark:text-white" id="portal-modal-title">
+              Nova Despesa — Portal Extrajudicial TJSP
+            </h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">
+              Enquadre a despesa na rubrica oficial do Plano de Contas da CGJ-SP
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          id="btn-close-portal-modal"
+          class="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+        >
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="portal-expense-form" class="space-y-3.5">
+        <input type="hidden" id="portal-expense-id" />
+        <input type="hidden" id="portal-expense-source-bill-id" />
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="sm:col-span-2">
+            <label for="portal-expense-description" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+              Descrição da Despesa *
+            </label>
+            <input
+              type="text"
+              id="portal-expense-description"
+              required
+              placeholder="Ex: Energia Elétrica Sede, Folha de Pagamento, Sistema Cartorário..."
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white focus:ring-1 focus:ring-indigo-500"
+            />
+          </div>
+
+          <div>
+            <label for="portal-expense-supplier" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+              Fornecedor / Favorecido
+            </label>
+            <input
+              type="text"
+              id="portal-expense-supplier"
+              placeholder="Ex: EDP São Paulo, Sabesp, Gimba..."
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white focus:ring-1 focus:ring-indigo-500"
+            />
+          </div>
+
+          <div>
+            <label for="portal-expense-amount" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+              Valor (R$) *
+            </label>
+            <input
+              type="number"
+              step="0.01"
+              min="0.01"
+              id="portal-expense-amount"
+              required
+              placeholder="0,00"
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-bold text-slate-900 dark:text-white tabular-nums focus:ring-1 focus:ring-indigo-500"
+            />
+          </div>
+
+          <div class="sm:col-span-2">
+            <label for="portal-expense-rubrica" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+              Rubrica do Plano de Contas (Portal TJSP) *
+            </label>
+            <select
+              id="portal-expense-rubrica"
+              required
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+            >
+              <!-- Preenchido dinamicamente via JS com optgroups -->
+            </select>
+          </div>
+
+          <div>
+            <label for="portal-expense-date" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+              Data da Despesa / Pagamento *
+            </label>
+            <input
+              type="date"
+              id="portal-expense-date"
+              required
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:ring-1 focus:ring-indigo-500"
+            />
+          </div>
+
+          <div>
+            <label for="portal-expense-status" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+              Status no Portal TJSP
+            </label>
+            <select
+              id="portal-expense-status"
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+            >
+              <option value="pendente">Pendente de Lançamento</option>
+              <option value="lancado">Lançado no Portal TJSP</option>
+              <option value="conferido">Conferido / Protocolado</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="portal-expense-doc-type" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+              Tipo de Comprovante
+            </label>
+            <select
+              id="portal-expense-doc-type"
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white cursor-pointer"
+            >
+              <option value="NF-e">Nota Fiscal (NF-e / NFS-e)</option>
+              <option value="Recibo">Recibo / RPA</option>
+              <option value="Guia">Guia / Boleto / DARF / GPS</option>
+              <option value="Folha">Folha de Pagamento / Holerite</option>
+              <option value="Fatura">Fatura / Contrato</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="portal-expense-invoice" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+              Número da NF / Documento
+            </label>
+            <input
+              type="text"
+              id="portal-expense-invoice"
+              placeholder="Ex: NF 10452, Guia 03/2026"
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:ring-1 focus:ring-indigo-500"
+            />
+          </div>
+
+          <div class="sm:col-span-2">
+            <label for="portal-expense-notes" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+              Observações / Justificativa para Correição (Opcional)
+            </label>
+            <input
+              type="text"
+              id="portal-expense-notes"
+              placeholder="Ex: Referente à competência, protocolo interno, observação para o Juiz Corregedor..."
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:ring-1 focus:ring-indigo-500"
+            />
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+          <button
+            type="button"
+            id="btn-cancel-portal-modal"
+            class="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            id="btn-save-portal-expense"
+            class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
+          >
+            <i data-lucide="check" class="w-4 h-4"></i>
+            <span id="btn-save-portal-expense-text">Salvar Despesa</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
   <!-- MODAL DE ALTERAÇÃO DE SENHA (OBRIGATÓRIO NO 1º ACESSO OU VOLUNTÁRIO)      -->
   <!-- ========================================================================= -->
   <div
@@ -3154,16 +3733,16 @@
   <!-- ========================================================================= -->
   <!-- SCRIPTS DA APLICAÇÃO (CARREGADOS NA ORDEM DE DEPENDÊNCIA)                 -->
   <!-- ========================================================================= -->
-  <script src="./js/supabaseConfig.js?v=20261201_jwtfix"></script>
-  <script src="./js/authService.js?v=20261201_jwtfix"></script>
-  <script src="./js/config.js?v=20261201_jwtfix"></script>
-  <script src="./js/mockData.js?v=20261201_jwtfix"></script>
-  <script src="./js/storage.js?v=20261201_jwtfix"></script>
-  <script src="./js/billService.js?v=20261201_jwtfix"></script>
-  <script src="./js/chartService.js?v=20261201_jwtfix"></script>
-  <script src="./js/exportService.js?v=20261201_jwtfix"></script>
-  <script src="./js/ui.js?v=20261201_jwtfix"></script>
-  <script src="./js/app.js?v=20261201_jwtfix"></script>
+  <script src="./js/supabaseConfig.js?v=20261201_fixed_portal"></script>
+  <script src="./js/authService.js?v=20261201_fixed_portal"></script>
+  <script src="./js/config.js?v=20261201_fixed_portal"></script>
+  <script src="./js/mockData.js?v=20261201_fixed_portal"></script>
+  <script src="./js/storage.js?v=20261201_fixed_portal"></script>
+  <script src="./js/billService.js?v=20261201_fixed_portal"></script>
+  <script src="./js/chartService.js?v=20261201_fixed_portal"></script>
+  <script src="./js/exportService.js?v=20261201_fixed_portal"></script>
+  <script src="./js/ui.js?v=20261201_fixed_portal"></script>
+  <script src="./js/app.js?v=20261201_fixed_portal"></script>
 
 </body>
 </html>

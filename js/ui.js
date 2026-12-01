@@ -3237,12 +3237,19 @@
       const tbody = document.getElementById('fixed-bills-table-body');
       const totalMonthlyEl = document.getElementById('fixed-exp-total-monthly');
       const totalCountEl = document.getElementById('fixed-exp-total-count');
+      const sidebarBadge = document.getElementById('sidebar-count-expense-manager');
 
       const format = window.AppConfig.utils.formatBRL;
-      const totalFixedMonthly = recurringBills.reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
+      const summary = window.BillService && typeof window.BillService.calculateFixedExpensesSummary === 'function'
+        ? window.BillService.calculateFixedExpensesSummary(recurringBills)
+        : {
+            totalMonthly: recurringBills.reduce((sum, b) => sum + (Number(b.baseAmount ?? b.amount) || 0), 0),
+            count: recurringBills.length
+          };
 
-      if (totalMonthlyEl) totalMonthlyEl.textContent = format(totalFixedMonthly);
-      if (totalCountEl) totalCountEl.textContent = `${recurringBills.length} ${recurringBills.length === 1 ? 'conta fixa' : 'contas fixas'}`;
+      if (totalMonthlyEl) totalMonthlyEl.textContent = format(summary.totalMonthly);
+      if (totalCountEl) totalCountEl.textContent = `${summary.count} ${summary.count === 1 ? 'conta fixa' : 'contas fixas'}`;
+      if (sidebarBadge) sidebarBadge.textContent = String(summary.count);
 
       // Resetar estado do checkbox mestre e dos textos de botões
       const headerCheck = document.getElementById('check-all-recurring-header');
@@ -3280,11 +3287,13 @@
       }
 
       tbody.innerHTML = recurringBills.map((b) => {
-        const catMeta = (window.AppConfig.CATEGORIES && window.AppConfig.CATEGORIES[b.category])
+        const catId = b.categoryId || b.category || 'outros';
+        const catMeta = (window.AppConfig.CATEGORIES && window.AppConfig.CATEGORIES[catId])
           || (window.AppConfig.CATEGORIES && Object.values(window.AppConfig.CATEGORIES)[0])
-          || { label: b.category || 'Geral', icon: 'tag' };
-        const dueDay = b.dueDay || (b.dueDate ? parseInt(b.dueDate.split('-')[2], 10) : 1);
+          || { label: catId || 'Geral', icon: 'tag' };
+        const dueDay = b.dueDay || b.due_day || (b.dueDate ? parseInt(b.dueDate.split('-')[2], 10) : 1);
         const loc = b.location === 'CG' ? 'LD' : (b.location || 'LD');
+        const baseAmount = Number(b.baseAmount ?? b.amount) || 0;
 
         return `
           <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors" data-recurring-id="${b.id}">
@@ -3309,14 +3318,14 @@
             <td class="py-2.5 px-3 whitespace-nowrap">
               <span class="inline-flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-300 font-medium">
                 <i data-lucide="${catMeta.icon || 'tag'}" class="w-3.5 h-3.5 text-emerald-600"></i>
-                <span>${catMeta.label}</span>
+                <span>${catMeta.name || catMeta.label}</span>
               </span>
             </td>
             <td class="py-2.5 px-3 text-center font-bold text-slate-700 dark:text-slate-300 whitespace-nowrap text-xs">
               Todo dia ${dueDay}
             </td>
             <td class="py-2.5 px-3 text-right font-bold tabular-nums text-slate-900 dark:text-white whitespace-nowrap text-xs">
-              ${format(b.amount)}
+              ${format(baseAmount)}
             </td>
             <td class="py-2.5 px-3 text-center whitespace-nowrap">
               <div class="flex items-center justify-center gap-1.5">
@@ -3324,7 +3333,7 @@
                   type="button"
                   class="btn-edit-recurring-bill px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 text-[11px] font-bold border border-emerald-200 dark:border-emerald-800 transition-colors cursor-pointer active:scale-95 flex items-center gap-1"
                   data-recurring-id="${b.id}"
-                  title="Editar despesa recorrente"
+                  title="Editar despesa fixa"
                 >
                   <i data-lucide="edit-2" class="w-3 h-3"></i>
                   <span>Editar</span>
@@ -3403,12 +3412,352 @@
     fillRecurringForm(rec) {
       document.getElementById('recurring-bill-id').value = rec.id || '';
       document.getElementById('recurring-description').value = rec.description || '';
-      document.getElementById('recurring-amount').value = rec.amount || '';
-      document.getElementById('recurring-due-day').value = rec.dueDay || 10;
+      document.getElementById('recurring-amount').value = rec.baseAmount ?? rec.amount ?? '';
+      document.getElementById('recurring-due-day').value = rec.dueDay ?? rec.due_day ?? 10;
       document.getElementById('recurring-location').value = rec.location || 'LD';
-      document.getElementById('recurring-category').value = rec.category || (Object.keys(window.AppConfig.CATEGORIES || {})[0] || '');
-      document.getElementById('recurring-payment-method').value = rec.paymentMethod || 'pix';
-      document.getElementById('recurring-notes').value = rec.notes || '';
+      const catVal = rec.categoryId || rec.category || (Object.keys(window.AppConfig.CATEGORIES || {})[0] || '');
+      const catSelect = document.getElementById('recurring-category');
+      if (catSelect) catSelect.value = catVal;
+      const paySelect = document.getElementById('recurring-payment-method');
+      if (paySelect) paySelect.value = rec.paymentMethod || 'pix';
+      const notesInput = document.getElementById('recurring-notes');
+      if (notesInput) notesInput.value = rec.notes || '';
+    }
+
+    // =========================================================================
+    // PORTAL EXTRAJUDICIAL — TJSP (RENDERIZAÇÃO E MODAL)
+    // =========================================================================
+
+    populatePortalRubricaSelect() {
+      const select = document.getElementById('portal-expense-rubrica');
+      if (!select) return;
+      const groups = window.AppConfig.PORTAL_TJSP_GROUPS || {};
+      const rubricas = window.AppConfig.PORTAL_TJSP_RUBRICAS || [];
+      const currentVal = select.value;
+
+      const html = Object.values(groups)
+        .map((g) => {
+          const items = rubricas.filter((r) => r.group === g.id);
+          if (items.length === 0) return '';
+          const opts = items.map((r) => `<option value="${r.id}">${r.label}</option>`).join('');
+          return `<optgroup label="${g.label}">${opts}</optgroup>`;
+        })
+        .join('');
+
+      select.innerHTML = html;
+      if (currentVal && rubricas.some((r) => r.id === currentVal)) {
+        select.value = currentVal;
+      }
+    }
+
+    switchPortalTab(tab = 'entries') {
+      const btnEntries = document.getElementById('tab-btn-portal-entries');
+      const btnSummary = document.getElementById('tab-btn-portal-summary');
+      const contentEntries = document.getElementById('tab-content-portal-entries');
+      const contentSummary = document.getElementById('tab-content-portal-summary');
+
+      const activeClasses = ['border-indigo-600', 'text-indigo-900', 'dark:text-indigo-300', 'bg-indigo-50/60', 'dark:bg-indigo-950/30', 'font-bold'];
+      const inactiveClasses = ['border-transparent', 'text-slate-600', 'dark:text-slate-400', 'font-semibold'];
+
+      if (tab === 'summary') {
+        btnSummary?.classList.add(...activeClasses);
+        btnSummary?.classList.remove(...inactiveClasses);
+        btnEntries?.classList.remove(...activeClasses);
+        btnEntries?.classList.add(...inactiveClasses);
+        contentEntries?.classList.add('hidden');
+        contentSummary?.classList.remove('hidden');
+      } else {
+        btnEntries?.classList.add(...activeClasses);
+        btnEntries?.classList.remove(...inactiveClasses);
+        btnSummary?.classList.remove(...activeClasses);
+        btnSummary?.classList.add(...inactiveClasses);
+        contentEntries?.classList.remove('hidden');
+        contentSummary?.classList.add('hidden');
+      }
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    openPortalExpenseModal(entry = null, defaultCompetence = '') {
+      this.populatePortalRubricaSelect();
+      const modal = document.getElementById('portal-expense-modal');
+      const form = document.getElementById('portal-expense-form');
+      const title = document.getElementById('portal-modal-title');
+      const submitText = document.getElementById('btn-save-portal-expense-text');
+      if (!modal || !form) return;
+
+      form.reset();
+
+      if (entry) {
+        if (title) title.textContent = 'Editar Despesa — Portal Extrajudicial TJSP';
+        if (submitText) submitText.textContent = 'Salvar Alterações';
+        document.getElementById('portal-expense-id').value = entry.id || '';
+        document.getElementById('portal-expense-source-bill-id').value = entry.sourceBillId || '';
+        document.getElementById('portal-expense-description').value = entry.description || '';
+        document.getElementById('portal-expense-supplier').value = entry.supplier || '';
+        document.getElementById('portal-expense-amount').value = entry.amount || '';
+        document.getElementById('portal-expense-rubrica').value = entry.rubricaId || '2.05';
+        document.getElementById('portal-expense-date').value = entry.expenseDate || window.AppConfig.utils.toISODateString();
+        document.getElementById('portal-expense-status').value = entry.portalStatus || 'pendente';
+        document.getElementById('portal-expense-doc-type').value = entry.documentType || 'NF-e';
+        document.getElementById('portal-expense-invoice').value = entry.invoiceNumber || '';
+        document.getElementById('portal-expense-notes').value = entry.notes || '';
+      } else {
+        if (title) title.textContent = 'Nova Despesa — Portal Extrajudicial TJSP';
+        if (submitText) submitText.textContent = 'Salvar Despesa';
+        document.getElementById('portal-expense-id').value = '';
+        document.getElementById('portal-expense-source-bill-id').value = '';
+        let defaultDate = window.AppConfig.utils.toISODateString();
+        if (defaultCompetence && /^\d{4}-\d{2}$/.test(defaultCompetence) && !defaultDate.startsWith(defaultCompetence)) {
+          defaultDate = `${defaultCompetence}-01`;
+        }
+        document.getElementById('portal-expense-date').value = defaultDate;
+        document.getElementById('portal-expense-status').value = 'pendente';
+        document.getElementById('portal-expense-doc-type').value = 'NF-e';
+      }
+
+      modal.classList.remove('hidden');
+      document.body.classList.add('overflow-hidden');
+      setTimeout(() => document.getElementById('portal-expense-description')?.focus(), 60);
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    closePortalExpenseModal() {
+      const modal = document.getElementById('portal-expense-modal');
+      if (modal) modal.classList.add('hidden');
+      document.body.classList.remove('overflow-hidden');
+    }
+
+    renderPortalExtrajudicial(allPeriodEntries = [], filteredEntries = [], periodMeta = {}, periodKey = '') {
+      const format = window.AppConfig.utils.formatBRL;
+      const rubricas = window.AppConfig.PORTAL_TJSP_RUBRICAS || [];
+      const groupsMeta = window.AppConfig.PORTAL_TJSP_GROUPS || {};
+
+      // 1. KPIs da competência inteira (independente de busca textual)
+      const kpis = window.BillService.calculatePortalKPIs(allPeriodEntries);
+      const totalAmountEl = document.getElementById('portal-kpi-total-amount');
+      const totalCountEl = document.getElementById('portal-kpi-total-count');
+      const pendingAmountEl = document.getElementById('portal-kpi-pending-amount');
+      const pendingCountEl = document.getElementById('portal-kpi-pending-count');
+      const launchedAmountEl = document.getElementById('portal-kpi-launched-amount');
+      const launchedPctEl = document.getElementById('portal-kpi-launched-pct');
+      const invCountEl = document.getElementById('portal-kpi-invoice-count');
+      const invAlertEl = document.getElementById('portal-kpi-invoice-alert');
+
+      if (totalAmountEl) totalAmountEl.textContent = format(kpis.totalAmount);
+      if (totalCountEl) totalCountEl.textContent = `${kpis.totalCount} ${kpis.totalCount === 1 ? 'despesa vinculada' : 'despesas vinculadas'}`;
+      if (pendingAmountEl) pendingAmountEl.textContent = format(kpis.pendingAmount);
+      if (pendingCountEl) pendingCountEl.textContent = `${kpis.pendingCount} aguardando digitação`;
+      if (launchedAmountEl) launchedAmountEl.textContent = format(kpis.launchedAmount);
+      if (launchedPctEl) launchedPctEl.textContent = `${kpis.completionPct}% concluído (${kpis.launchedCount} itens)`;
+      if (invCountEl) invCountEl.textContent = `${kpis.withInvoiceCount} / ${kpis.totalCount}`;
+      if (invAlertEl) {
+        if (kpis.withoutInvoiceCount > 0) {
+          invAlertEl.textContent = `${kpis.withoutInvoiceCount} sem NF/Doc informado`;
+          invAlertEl.className = 'text-[10px] font-bold text-amber-600 dark:text-amber-400 mt-0.5';
+        } else {
+          invAlertEl.textContent = kpis.totalCount > 0 ? 'Todos com comprovante' : 'Nenhum lançamento no mês';
+          invAlertEl.className = 'text-[10px] text-emerald-600 dark:text-emerald-400 mt-0.5';
+        }
+      }
+
+      // 2. Tabela de Lançamentos da Competência
+      const tbody = document.getElementById('portal-expenses-table-body');
+      if (tbody) {
+        if (filteredEntries.length === 0) {
+          tbody.innerHTML = `
+            <tr>
+              <td colspan="7" class="py-10 text-center text-slate-400">
+                <div class="flex flex-col items-center justify-center gap-2">
+                  <i data-lucide="landmark" class="w-8 h-8 text-slate-300"></i>
+                  <p class="text-xs font-medium text-slate-500">Nenhuma despesa do Portal Extrajudicial nesta competência.</p>
+                  <p class="text-[11px] text-slate-400">Use <strong>"Importar do Mês"</strong> para trazer as contas do Livro Diário (LD) ou clique em <strong>"+ Nova Despesa do Portal"</strong>.</p>
+                </div>
+              </td>
+            </tr>
+          `;
+        } else {
+          tbody.innerHTML = filteredEntries.map((item) => {
+            const rubricaMeta = rubricas.find((r) => r.id === item.rubricaId) || { id: item.rubricaId, group: 'custeio', label: `${item.rubricaId || '2.05'} - Rubrica TJSP` };
+            const groupMeta = groupsMeta[rubricaMeta.group] || { shortLabel: 'Custeio', badgeClass: 'bg-slate-100 text-slate-700 border-slate-200' };
+            const statusVal = item.portalStatus || 'pendente';
+            const dateFormatted = item.expenseDate ? window.AppConfig.utils.formatDate(item.expenseDate) : '-';
+            const hasInv = Boolean(String(item.invoiceNumber || '').trim());
+
+            const statusSelectClass =
+              statusVal === 'conferido'
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                : statusVal === 'lancado'
+                ? 'bg-sky-50 text-sky-800 border-sky-300 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800'
+                : 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800';
+
+            return `
+              <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors" data-portal-id="${item.id}">
+                <td class="py-2.5 px-3 whitespace-nowrap font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
+                  ${dateFormatted}
+                </td>
+                <td class="py-2.5 px-3">
+                  <div class="font-bold text-slate-900 dark:text-white leading-snug flex items-center gap-1.5 flex-wrap">
+                    <span>${item.description}</span>
+                    ${item.location ? `<span class="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">${item.location}</span>` : ''}
+                  </div>
+                  <div class="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2 flex-wrap">
+                    ${item.supplier ? `<span>Fornecedor: <strong>${item.supplier}</strong></span>` : ''}
+                    ${item.notes ? `<span class="truncate max-w-[240px]" title="${item.notes}">• ${item.notes}</span>` : ''}
+                  </div>
+                </td>
+                <td class="py-2.5 px-3">
+                  <div class="flex flex-col gap-0.5">
+                    <span class="inline-block w-fit px-1.5 py-0.2 rounded text-[9px] font-bold border ${groupMeta.badgeClass}">
+                      ${groupMeta.shortLabel}
+                    </span>
+                    <span class="text-[11px] font-medium text-slate-700 dark:text-slate-300 leading-tight">
+                      ${rubricaMeta.label}
+                    </span>
+                  </div>
+                </td>
+                <td class="py-2.5 px-3 text-center whitespace-nowrap">
+                  ${
+                    hasInv
+                      ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800">
+                           <i data-lucide="file-check-2" class="w-3 h-3"></i>
+                           <span>${item.documentType ? `${item.documentType}: ` : ''}${item.invoiceNumber}</span>
+                         </span>`
+                      : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800" title="A Corregedoria exige comprovante fiscal hábil arquivado">
+                           <i data-lucide="alert-triangle" class="w-3 h-3"></i>
+                           <span>Sem NF/Doc</span>
+                         </span>`
+                  }
+                </td>
+                <td class="py-2.5 px-3 text-right font-extrabold tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
+                  ${format(item.amount)}
+                </td>
+                <td class="py-2.5 px-3 text-center whitespace-nowrap">
+                  <select
+                    class="select-portal-inline-status px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${statusSelectClass}"
+                    data-portal-id="${item.id}"
+                  >
+                    <option value="pendente" ${statusVal === 'pendente' ? 'selected' : ''}>⏳ Pendente</option>
+                    <option value="lancado" ${statusVal === 'lancado' ? 'selected' : ''}>📤 Lançado no Portal</option>
+                    <option value="conferido" ${statusVal === 'conferido' ? 'selected' : ''}>✅ Conferido</option>
+                  </select>
+                </td>
+                <td class="py-2.5 px-3 text-center whitespace-nowrap">
+                  <div class="flex items-center justify-center gap-1">
+                    <button
+                      type="button"
+                      class="btn-edit-portal-expense p-1.5 rounded-lg text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors cursor-pointer"
+                      data-portal-id="${item.id}"
+                      title="Editar despesa / rubrica TJSP"
+                    >
+                      <i data-lucide="edit-2" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-delete-portal-expense p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
+                      data-portal-id="${item.id}"
+                      data-portal-desc="${item.description}"
+                      title="Excluir do controle do Portal Extrajudicial"
+                    >
+                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            `;
+          }).join('');
+        }
+      }
+
+      // 3. Tabela Consolidada por Rubrica TJSP (Sub-aba 2)
+      const rubricaTbody = document.getElementById('portal-rubrica-summary-body');
+      if (rubricaTbody) {
+        const grouped = window.BillService.groupPortalExpensesByRubrica(allPeriodEntries);
+        if (grouped.length === 0) {
+          rubricaTbody.innerHTML = `
+            <tr>
+              <td colspan="6" class="py-8 text-center text-slate-400 text-xs">
+                Nenhuma rubrica consolidada para esta competência.
+              </td>
+            </tr>
+          `;
+        } else {
+          const grandTotal = grouped.reduce((s, g) => s + g.total, 0);
+          const rowsHtml = grouped.map((g) => {
+            const plainNum = g.total.toFixed(2).replace('.', ',');
+            const allDone = g.pendingCount === 0;
+            return `
+              <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                <td class="py-2.5 px-3 whitespace-nowrap">
+                  <span class="inline-block px-2 py-0.5 rounded text-[10px] font-bold border ${g.groupBadgeClass}">
+                    ${g.groupShortLabel}
+                  </span>
+                </td>
+                <td class="py-2.5 px-3 font-semibold text-slate-800 dark:text-slate-200">
+                  ${g.rubricaLabel}
+                </td>
+                <td class="py-2.5 px-3 text-center font-bold text-slate-600 dark:text-slate-400">
+                  ${g.count}
+                </td>
+                <td class="py-2.5 px-3 text-center whitespace-nowrap">
+                  ${
+                    allDone
+                      ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Concluída</span>`
+                      : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">${g.pendingCount} pendente(s)</span>`
+                  }
+                </td>
+                <td class="py-2.5 px-3 text-right font-extrabold tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
+                  ${format(g.total)}
+                </td>
+                <td class="py-2.5 px-3 text-center whitespace-nowrap">
+                  <button
+                    type="button"
+                    class="btn-copy-rubrica-value px-2 py-1 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-800 dark:bg-slate-800 dark:text-slate-200 text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                    data-copy-val="${plainNum}"
+                    data-rubrica-label="${g.rubricaLabel}"
+                    title="Copiar ${plainNum} para colar no Portal TJSP"
+                  >
+                    <i data-lucide="copy" class="w-3 h-3"></i>
+                    <span>${plainNum}</span>
+                  </button>
+                </td>
+              </tr>
+            `;
+          }).join('');
+
+          rubricaTbody.innerHTML = rowsHtml + `
+            <tr class="bg-indigo-50/70 dark:bg-indigo-950/30 font-extrabold border-t-2 border-indigo-200 dark:border-indigo-800">
+              <td colspan="4" class="py-2.5 px-3 text-right uppercase text-[11px] text-indigo-900 dark:text-indigo-200">
+                Total Geral de Despesas da Competência (Portal TJSP):
+              </td>
+              <td class="py-2.5 px-3 text-right text-sm tabular-nums text-indigo-900 dark:text-indigo-100">
+                ${format(grandTotal)}
+              </td>
+              <td></td>
+            </tr>
+          `;
+        }
+      }
+
+      // 4. Checklist & Protocolo da Competência
+      const periodLabelEl = document.getElementById('portal-checklist-period-label');
+      if (periodLabelEl && periodKey && window.StorageService?.formatPeriodLabel) {
+        periodLabelEl.textContent = `Competência: ${window.StorageService.formatPeriodLabel(periodKey)}`;
+      }
+      const chkLivro = document.getElementById('portal-chk-livro-diario');
+      const chkComp = document.getElementById('portal-chk-comprovantes');
+      const chkRub = document.getElementById('portal-chk-rubricas');
+      const chkTrans = document.getElementById('portal-chk-transmitido');
+      const protoInput = document.getElementById('portal-meta-protocol');
+      const sentDateInput = document.getElementById('portal-meta-sent-date');
+
+      if (chkLivro) chkLivro.checked = Boolean(periodMeta?.chkLivroDiario);
+      if (chkComp) chkComp.checked = Boolean(periodMeta?.chkComprovantes);
+      if (chkRub) chkRub.checked = Boolean(periodMeta?.chkRubricas);
+      if (chkTrans) chkTrans.checked = Boolean(periodMeta?.chkTransmitido);
+      if (protoInput) protoInput.value = periodMeta?.protocolNumber || '';
+      if (sentDateInput) sentDateInput.value = periodMeta?.sentDate || '';
+
+      if (window.lucide) window.lucide.createIcons();
     }
 
     resetRecurringForm() {

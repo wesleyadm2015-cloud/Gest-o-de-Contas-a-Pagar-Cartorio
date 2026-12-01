@@ -18,12 +18,18 @@
       this.budgetKey = 'contadiaria_budget_settings_v1';
       this.recurringKey = 'contadiaria_recurring_expenses_v1';
       this.closedPeriodsKey = 'contadiaria_closed_periods_v1';
+      this.portalExpensesKey = 'contadiaria_portal_tjsp_expenses_v1';
+      this.portalMetaKey = 'contadiaria_portal_tjsp_meta_v1';
       this.billsTable = 'bills';
       this.categoriesTable = 'categories';
       this.holidaysTable = 'holidays';
-      this.recurringTable = 'recurring_bills';
+      this.fixedExpensesTable = 'fixed_expenses';
+      this.recurringTable = 'fixed_expenses';
       this.settingsTable = 'app_settings';
       this._closedPeriodsCache = null;
+      this._fixedExpensesCache = [];
+      this._portalExpensesCache = null;
+      this._portalMetaCache = null;
       this._realtimeChannel = null;
       this._init();
     }
@@ -1478,12 +1484,14 @@
           console.warn('[StorageService] Aviso ao reatribuir categoria em bills no Supabase:', catErr.message);
         }
 
-        const { error: recCatErr } = await supabase
-          .from(this.recurringTable)
-          .update({ category: fallbackCat, updated_at: nowISO })
-          .eq('category', catId);
+        const { error: recCatErr } = await this._query((client) =>
+          client
+            .from(this.fixedExpensesTable)
+            .update({ category_id: fallbackCat })
+            .eq('category_id', catId)
+        );
         if (recCatErr && !this._isMissingTableError(recCatErr)) {
-          console.warn('[StorageService] Aviso ao reatribuir categoria em recurring_bills:', recCatErr.message);
+          console.warn('[StorageService] Aviso ao reatribuir categoria em fixed_expenses:', recCatErr.message);
         }
       }
 
@@ -1499,22 +1507,13 @@
         localStorage.setItem(this.storageKey, JSON.stringify(bills));
       }
 
-      try {
-        const rawRec = localStorage.getItem(this.recurringKey);
-        if (rawRec) {
-          const recs = JSON.parse(rawRec);
-          let recsChanged = false;
-          recs.forEach((r) => {
-            if (r.category === catId) {
-              r.category = fallbackCat;
-              recsChanged = true;
-            }
-          });
-          if (recsChanged) {
-            localStorage.setItem(this.recurringKey, JSON.stringify(recs));
-          }
-        }
-      } catch {}
+      if (Array.isArray(this._fixedExpensesCache)) {
+        this._fixedExpensesCache = this._fixedExpensesCache.map((r) =>
+          (r.category === catId || r.categoryId === catId)
+            ? { ...r, category: fallbackCat, categoryId: fallbackCat }
+            : r
+        );
+      }
 
       // Atualiza apenas o estado em memória sem novo SELECT * no Supabase
       return true;
@@ -1639,181 +1638,399 @@
       return settings;
     }
 
-    _mapRowToRecurring(row) {
+    // =========================================================================
+    // GERENCIADOR DE DESPESAS FIXAS (public.fixed_expenses no Supabase)
+    // Colunas: id uuid, description text, location text, category_id text,
+    //          due_day integer, base_amount numeric
+    // =========================================================================
+
+    _mapRowToFixedExpense(row) {
       if (!row || !row.id) return null;
+      const categoryId = String(row.category_id ?? row.category ?? 'outros').trim() || 'outros';
+      const baseAmount = Number(row.base_amount ?? row.baseAmount ?? row.amount) || 0;
+      const dueDay = Math.min(31, Math.max(1, parseInt(row.due_day ?? row.dueDay, 10) || 1));
+      const rawLoc = row.location === 'CG' ? 'LD' : (row.location || 'LD');
+      const location = ['LD', 'REC', 'SE'].includes(rawLoc) ? rawLoc : 'LD';
+
       return {
         id: String(row.id),
         description: String(row.description || '').trim(),
-        amount: Number(row.amount) || 0,
-        dueDay: Math.min(31, Math.max(1, Number(row.due_day ?? row.dueDay) || 1)),
-        location: ['LD', 'REC', 'SE'].includes(row.location) ? row.location : 'LD',
-        category: row.category || 'outros',
+        location,
+        categoryId,
+        category: categoryId,
+        dueDay,
+        baseAmount,
+        amount: baseAmount,
         paymentMethod: row.payment_method ?? row.paymentMethod ?? 'pix',
-        notes: String(row.notes || '').trim(),
-        createdAt: row.created_at ?? row.createdAt ?? new Date().toISOString(),
-        updatedAt: row.updated_at ?? row.updatedAt ?? new Date().toISOString()
+        notes: String(row.notes || '').trim()
       };
     }
 
-    _mapRecurringToRow(item) {
-      const nowISO = new Date().toISOString();
+    _mapFixedExpenseToRow(item) {
+      const rawLoc = item.location === 'CG' ? 'LD' : (item.location || 'LD');
+      const location = ['LD', 'REC', 'SE'].includes(rawLoc) ? rawLoc : 'LD';
+      const categoryId = String(item.categoryId ?? item.category_id ?? item.category ?? 'outros').trim() || 'outros';
+      const dueDay = Math.min(31, Math.max(1, parseInt(item.dueDay ?? item.due_day, 10) || 1));
+      const baseAmount = Number(item.baseAmount ?? item.base_amount ?? item.amount) || 0;
+
       return {
-        id: String(item.id),
         description: String(item.description || '').trim(),
-        amount: Number(item.amount) || 0,
-        due_day: Math.min(31, Math.max(1, parseInt(item.dueDay ?? item.due_day, 10) || 1)),
-        location: ['LD', 'REC', 'SE'].includes(item.location) ? item.location : 'LD',
-        category: item.category || 'outros',
-        payment_method: item.paymentMethod ?? item.payment_method ?? 'pix',
-        notes: String(item.notes || '').trim(),
-        updated_at: nowISO
+        location,
+        category_id: categoryId,
+        due_day: dueDay,
+        base_amount: baseAmount
       };
+    }
+
+    _sortFixedExpenses(items = []) {
+      return [...items].sort((a, b) => {
+        const dayDiff = (Number(a.dueDay) || 0) - (Number(b.dueDay) || 0);
+        if (dayDiff !== 0) return dayDiff;
+        return String(a.description || '').localeCompare(String(b.description || ''), 'pt-BR');
+      });
     }
 
     /**
-     * Retorna a lista de despesas recorrentes (sincronizado com `public.recurring_bills`)
+     * Busca todas as despesas fixas diretamente da tabela `public.fixed_expenses` no Supabase,
+     * ordenadas por `due_day` e `description`.
      * @returns {Promise<Array<Object>>}
      */
-    async getRecurringBills() {
-      let items = null;
+    async getFixedExpenses() {
       const supabase = this._getSupabase();
 
       if (supabase) {
         const { data, error } = await this._query((client) =>
           client
-            .from(this.recurringTable)
+            .from(this.fixedExpensesTable)
             .select('*')
             .order('due_day', { ascending: true })
+            .order('description', { ascending: true })
         );
 
-        if (!error) {
-          if (Array.isArray(data) && data.length > 0) {
-            items = data.map((r) => this._mapRowToRecurring(r)).filter(Boolean);
-          } else {
-            // Se a tabela existe mas está vazia, migra itens existentes no cache local (se houver)
-            try {
-              const rawLocal = localStorage.getItem(this.recurringKey);
-              const localParsed = rawLocal ? JSON.parse(rawLocal) : null;
-              if (Array.isArray(localParsed) && localParsed.length > 0) {
-                const seedRows = localParsed.map((i) => this._mapRecurringToRow(i));
-                const { error: seedErr } = await supabase
-                  .from(this.recurringTable)
-                  .upsert(seedRows, { onConflict: 'id' });
-                if (!seedErr) {
-                  items = seedRows.map((r) => this._mapRowToRecurring(r));
-                }
-              } else {
-                items = [];
-              }
-            } catch {
-              items = [];
-            }
+        if (error) {
+          console.error('[StorageService] Erro ao consultar tabela fixed_expenses no Supabase:', error);
+          if (this._isMissingTableError(error)) {
+            throw new Error('Tabela "fixed_expenses" não encontrada no Supabase.');
           }
-        } else if (!this._isMissingTableError(error)) {
-          console.warn('[StorageService] Aviso ao carregar despesas fixas do Supabase:', error.message);
+          throw new Error(error.message || 'Erro ao carregar despesas fixas do Supabase.');
         }
+
+        const mapped = this._sortFixedExpenses(
+          (Array.isArray(data) ? data : []).map((row) => this._mapRowToFixedExpense(row)).filter(Boolean)
+        );
+        this._fixedExpensesCache = mapped;
+        return mapped;
       }
 
-      if (!Array.isArray(items)) {
-        try {
-          const raw = localStorage.getItem(this.recurringKey);
-          items = raw ? JSON.parse(raw) : [];
-          if (!Array.isArray(items)) items = [];
-        } catch {
-          items = [];
-        }
-      }
-
-      items.sort((a, b) => (Number(a.dueDay) || 0) - (Number(b.dueDay) || 0));
-      localStorage.setItem(this.recurringKey, JSON.stringify(items));
-      return items;
+      return this._sortFixedExpenses(this._fixedExpensesCache || []);
     }
 
     /**
-     * Salva (cria ou atualiza) uma despesa recorrente diretamente no Supabase e no cache local
-     * @param {Object} recurringData
+     * Alias de compatibilidade para `getFixedExpenses()`
+     */
+    async getRecurringBills() {
+      return this.getFixedExpenses();
+    }
+
+    /**
+     * Salva (insere ou atualiza) uma despesa fixa diretamente em `public.fixed_expenses`
+     * usando `.select().single()` para retornar o registro salvo sem recarregar toda a tabela.
+     * @param {Object} fixedData
      * @returns {Promise<Object>}
      */
-    async saveRecurringBill(recurringData) {
-      const nowISO = new Date().toISOString();
-      const saved = {
-        id:
-          recurringData.id ||
-          ('rec_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6)),
-        description: String(recurringData.description || '').trim(),
-        amount: Number(recurringData.amount) || 0,
-        dueDay: Math.min(31, Math.max(1, parseInt(recurringData.dueDay, 10) || 1)),
-        location: ['LD', 'REC', 'SE'].includes(recurringData.location) ? recurringData.location : 'LD',
-        category: recurringData.category || 'outros',
-        paymentMethod: recurringData.paymentMethod || 'pix',
-        notes: String(recurringData.notes || '').trim(),
-        createdAt: recurringData.createdAt || nowISO,
-        updatedAt: nowISO
-      };
-
+    async saveFixedExpense(fixedData) {
+      const rowPayload = this._mapFixedExpenseToRow(fixedData);
+      const existingId = fixedData && fixedData.id ? String(fixedData.id).trim() : '';
       const supabase = this._getSupabase();
-      if (supabase) {
-        const { error } = await this._query((client) =>
-          client
-            .from(this.recurringTable)
-            .upsert([this._mapRecurringToRow(saved)], { onConflict: 'id' })
-        );
 
-        if (error && !this._isMissingTableError(error)) {
-          console.error('[StorageService] Erro ao salvar despesa fixa no Supabase:', error);
+      if (supabase) {
+        let result;
+        if (existingId) {
+          result = await this._query((client) =>
+            client
+              .from(this.fixedExpensesTable)
+              .update(rowPayload)
+              .eq('id', existingId)
+              .select()
+              .single()
+          );
+        } else {
+          result = await this._query((client) =>
+            client
+              .from(this.fixedExpensesTable)
+              .insert([rowPayload])
+              .select()
+              .single()
+          );
+        }
+
+        const { data, error } = result;
+        if (error) {
+          console.error('[StorageService] Erro ao salvar despesa fixa em fixed_expenses:', error);
           throw new Error(error.message || 'Erro ao gravar despesa fixa no Supabase.');
         }
+
+        const saved = this._mapRowToFixedExpense(data);
+        const list = Array.isArray(this._fixedExpensesCache) ? [...this._fixedExpensesCache] : [];
+        const idx = list.findIndex((i) => String(i.id) === String(saved.id));
+        if (idx !== -1) list[idx] = saved;
+        else list.push(saved);
+        this._fixedExpensesCache = this._sortFixedExpenses(list);
+        return saved;
       }
 
-      let items = [];
-      try {
-        const raw = localStorage.getItem(this.recurringKey);
-        items = raw ? JSON.parse(raw) : [];
-        if (!Array.isArray(items)) items = [];
-      } catch {}
-
-      const idx = items.findIndex((i) => i.id === saved.id);
-      if (idx !== -1) {
-        items[idx] = { ...items[idx], ...saved };
-      } else {
-        items.push(saved);
-      }
-      items.sort((a, b) => (Number(a.dueDay) || 0) - (Number(b.dueDay) || 0));
-      localStorage.setItem(this.recurringKey, JSON.stringify(items));
-      return saved;
+      // Fallback apenas caso o cliente Supabase não esteja carregado
+      const fallbackSaved = this._mapRowToFixedExpense({
+        ...rowPayload,
+        id: existingId || (window.crypto?.randomUUID ? window.crypto.randomUUID() : window.AppConfig.utils.generateId())
+      });
+      const list = Array.isArray(this._fixedExpensesCache) ? [...this._fixedExpensesCache] : [];
+      const idx = list.findIndex((i) => String(i.id) === String(fallbackSaved.id));
+      if (idx !== -1) list[idx] = fallbackSaved;
+      else list.push(fallbackSaved);
+      this._fixedExpensesCache = this._sortFixedExpenses(list);
+      return fallbackSaved;
     }
 
     /**
-     * Remove uma despesa recorrente diretamente do Supabase e do cache local
+     * Alias de compatibilidade para `saveFixedExpense()`
+     */
+    async saveRecurringBill(recurringData) {
+      return this.saveFixedExpense(recurringData);
+    }
+
+    /**
+     * Exclui uma despesa fixa diretamente da tabela `public.fixed_expenses` no Supabase
      * @param {string} id
      * @returns {Promise<boolean>}
      */
-    async deleteRecurringBill(id) {
+    async deleteFixedExpense(id) {
+      if (!id) return false;
       const supabase = this._getSupabase();
+
       if (supabase) {
         const { error } = await this._query((client) =>
           client
-            .from(this.recurringTable)
+            .from(this.fixedExpensesTable)
             .delete()
             .eq('id', id)
         );
 
-        if (error && !this._isMissingTableError(error)) {
-          console.error('[StorageService] Erro ao remover despesa fixa no Supabase:', error);
+        if (error) {
+          console.error('[StorageService] Erro ao remover despesa fixa em fixed_expenses:', error);
           throw new Error(error.message || 'Erro ao excluir despesa fixa no Supabase.');
         }
       }
 
-      try {
-        const raw = localStorage.getItem(this.recurringKey);
-        const items = raw ? JSON.parse(raw) : [];
-        if (Array.isArray(items)) {
-          const filtered = items.filter((i) => i.id !== id);
-          localStorage.setItem(this.recurringKey, JSON.stringify(filtered));
-        }
-      } catch {}
-
+      this._fixedExpensesCache = (this._fixedExpensesCache || []).filter(
+        (i) => String(i.id) !== String(id)
+      );
       return true;
+    }
+
+    /**
+     * Alias de compatibilidade para `deleteFixedExpense()`
+     */
+    async deleteRecurringBill(id) {
+      return this.deleteFixedExpense(id);
+    }
+
+    // =========================================================================
+    // PORTAL EXTRAJUDICIAL (TJSP) — PERSISTÊNCIA EM SUPABASE (`app_settings`)
+    // =========================================================================
+
+    _readLocalPortalExpenses() {
+      if (Array.isArray(this._portalExpensesCache)) {
+        return this._portalExpensesCache;
+      }
+      try {
+        const raw = localStorage.getItem(this.portalExpensesKey);
+        const parsed = raw ? JSON.parse(raw) : [];
+        this._portalExpensesCache = Array.isArray(parsed) ? parsed : [];
+      } catch {
+        this._portalExpensesCache = [];
+      }
+      return this._portalExpensesCache;
+    }
+
+    async getPortalExpenses() {
+      const localFallback = this._readLocalPortalExpenses();
+      const remote = await this._getRemoteSetting('portal_extrajudicial_expenses');
+
+      if (remote.available) {
+        if (Array.isArray(remote.value)) {
+          this._portalExpensesCache = remote.value;
+          try {
+            localStorage.setItem(this.portalExpensesKey, JSON.stringify(remote.value));
+          } catch {}
+          return remote.value;
+        }
+        if (localFallback.length > 0) {
+          try {
+            await this._saveRemoteSetting('portal_extrajudicial_expenses', localFallback);
+          } catch {}
+        }
+      }
+
+      return localFallback;
+    }
+
+    async _persistPortalExpenses(list) {
+      const safeList = Array.isArray(list) ? list : [];
+      this._portalExpensesCache = safeList;
+      try {
+        localStorage.setItem(this.portalExpensesKey, JSON.stringify(safeList));
+      } catch {}
+      await this._saveRemoteSetting('portal_extrajudicial_expenses', safeList);
+      return safeList;
+    }
+
+    async savePortalExpense(entryData) {
+      const list = [...(await this.getPortalExpenses())];
+      const nowISO = new Date().toISOString();
+      const existingId = entryData && entryData.id ? String(entryData.id).trim() : '';
+      const expenseDate = this._normalizeDateValue(entryData.expenseDate) || window.AppConfig.utils.toISODateString();
+      const competence = entryData.competence || this.getPeriodKey(expenseDate) || this.getPeriodKey(new Date().getFullYear(), new Date().getMonth());
+
+      const normalized = {
+        id: existingId || ('ptjsp_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6)),
+        competence,
+        expenseDate,
+        description: String(entryData.description || '').trim(),
+        supplier: String(entryData.supplier || '').trim(),
+        rubricaId: String(entryData.rubricaId || '2.05').trim(),
+        amount: Number(entryData.amount) || 0,
+        invoiceNumber: String(entryData.invoiceNumber || '').trim(),
+        documentType: String(entryData.documentType || 'NF-e').trim(),
+        portalStatus: ['pendente', 'lancado', 'conferido'].includes(entryData.portalStatus) ? entryData.portalStatus : 'pendente',
+        launchedAt: entryData.launchedAt || ((entryData.portalStatus === 'lancado' || entryData.portalStatus === 'conferido') ? window.AppConfig.utils.toISODateString() : null),
+        protocolNumber: String(entryData.protocolNumber || '').trim(),
+        sourceBillId: entryData.sourceBillId ? String(entryData.sourceBillId) : null,
+        location: entryData.location || 'LD',
+        notes: String(entryData.notes || '').trim(),
+        createdAt: entryData.createdAt || nowISO,
+        updatedAt: nowISO
+      };
+
+      const idx = list.findIndex((i) => String(i.id) === String(normalized.id));
+      if (idx !== -1) {
+        list[idx] = { ...list[idx], ...normalized, createdAt: list[idx].createdAt || nowISO };
+      } else {
+        list.unshift(normalized);
+      }
+
+      await this._persistPortalExpenses(list);
+      return normalized;
+    }
+
+    async updatePortalExpense(id, patch = {}) {
+      const list = [...(await this.getPortalExpenses())];
+      const idx = list.findIndex((i) => String(i.id) === String(id));
+      if (idx === -1) {
+        throw new Error('Lançamento do Portal Extrajudicial não encontrado.');
+      }
+      const next = {
+        ...list[idx],
+        ...patch,
+        updatedAt: new Date().toISOString()
+      };
+      if (patch.portalStatus === 'lancado' || patch.portalStatus === 'conferido') {
+        if (!next.launchedAt) next.launchedAt = window.AppConfig.utils.toISODateString();
+      } else if (patch.portalStatus === 'pendente') {
+        next.launchedAt = null;
+      }
+      list[idx] = next;
+      await this._persistPortalExpenses(list);
+      return next;
+    }
+
+    async deletePortalExpense(id) {
+      const list = [...(await this.getPortalExpenses())];
+      const remaining = list.filter((i) => String(i.id) !== String(id));
+      await this._persistPortalExpenses(remaining);
+      return true;
+    }
+
+    async bulkAddPortalExpenses(newItems = []) {
+      const list = [...(await this.getPortalExpenses())];
+      const nowISO = new Date().toISOString();
+      const added = [];
+
+      newItems.forEach((entryData, idx) => {
+        const expenseDate = this._normalizeDateValue(entryData.expenseDate) || window.AppConfig.utils.toISODateString();
+        const competence = entryData.competence || this.getPeriodKey(expenseDate);
+        const normalized = {
+          id: 'ptjsp_' + Date.now().toString(36) + '_' + idx + '_' + Math.random().toString(36).substring(2, 5),
+          competence,
+          expenseDate,
+          description: String(entryData.description || '').trim(),
+          supplier: String(entryData.supplier || '').trim(),
+          rubricaId: String(entryData.rubricaId || '2.05').trim(),
+          amount: Number(entryData.amount) || 0,
+          invoiceNumber: String(entryData.invoiceNumber || '').trim(),
+          documentType: String(entryData.documentType || 'NF-e').trim(),
+          portalStatus: 'pendente',
+          launchedAt: null,
+          protocolNumber: '',
+          sourceBillId: entryData.sourceBillId ? String(entryData.sourceBillId) : null,
+          location: entryData.location || 'LD',
+          notes: String(entryData.notes || '').trim(),
+          createdAt: nowISO,
+          updatedAt: nowISO
+        };
+        list.unshift(normalized);
+        added.push(normalized);
+      });
+
+      if (added.length > 0) {
+        await this._persistPortalExpenses(list);
+      }
+      return { added, all: list };
+    }
+
+    _readLocalPortalMeta() {
+      if (this._portalMetaCache && typeof this._portalMetaCache === 'object') {
+        return this._portalMetaCache;
+      }
+      try {
+        const raw = localStorage.getItem(this.portalMetaKey);
+        const parsed = raw ? JSON.parse(raw) : {};
+        this._portalMetaCache = parsed && typeof parsed === 'object' ? parsed : {};
+      } catch {
+        this._portalMetaCache = {};
+      }
+      return this._portalMetaCache;
+    }
+
+    async getPortalMeta() {
+      const localFallback = this._readLocalPortalMeta();
+      const remote = await this._getRemoteSetting('portal_extrajudicial_meta');
+
+      if (remote.available) {
+        if (remote.value && typeof remote.value === 'object') {
+          this._portalMetaCache = remote.value;
+          try {
+            localStorage.setItem(this.portalMetaKey, JSON.stringify(remote.value));
+          } catch {}
+          return remote.value;
+        }
+      }
+      return localFallback;
+    }
+
+    async savePortalPeriodMeta(periodKey, periodMeta) {
+      const allMeta = { ...(await this.getPortalMeta()) };
+      allMeta[periodKey] = {
+        ...(allMeta[periodKey] || {}),
+        ...periodMeta,
+        updatedAt: new Date().toISOString()
+      };
+      this._portalMetaCache = allMeta;
+      try {
+        localStorage.setItem(this.portalMetaKey, JSON.stringify(allMeta));
+      } catch {}
+      await this._saveRemoteSetting('portal_extrajudicial_meta', allMeta);
+      return allMeta[periodKey];
     }
 
     /**
@@ -1827,7 +2044,7 @@
 
       this.unsubscribeRealtime();
 
-      const watchedTables = ['bills', 'profiles', 'categories', 'holidays', 'recurring_bills', 'app_settings'];
+      const watchedTables = ['bills', 'profiles', 'categories', 'holidays', 'fixed_expenses', 'app_settings'];
       let channel = supabase.channel('contadiaria-db-sync');
 
       watchedTables.forEach((table) => {
@@ -1865,55 +2082,63 @@
     }
 
     /**
-     * Lança uma despesa recorrente do repositório como conta no mês especificado
+     * Lança uma despesa fixa de `public.fixed_expenses` como conta na tabela `bills` no mês especificado
      * @param {string} recurringId
      * @param {number} year
      * @param {number} monthIndex (0 a 11)
+     * @param {Array<Object>|null} [sourceList=null]
      * @returns {Promise<Object>}
      */
-    async launchRecurringBillToMonth(recurringId, year, monthIndex) {
+    async launchRecurringBillToMonth(recurringId, year, monthIndex, sourceList = null) {
       this._assertPeriodOpen(this.getPeriodKey(year, monthIndex), 'lançar despesas fixas');
-      const items = await this.getRecurringBills();
-      const rec = items.find((i) => i.id === recurringId);
+      const items = Array.isArray(sourceList) && sourceList.length > 0
+        ? sourceList
+        : (this._fixedExpensesCache?.length > 0 ? this._fixedExpensesCache : await this.getFixedExpenses());
+      const rec = items.find((i) => String(i.id) === String(recurringId));
       if (!rec) {
-        throw new Error('Despesa recorrente não encontrada no repositório.');
+        throw new Error('Despesa fixa não encontrada no repositório.');
       }
 
       const pad = (n) => String(n).padStart(2, '0');
       const maxDaysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-      const actualDay = Math.min(rec.dueDay, maxDaysInMonth);
+      const actualDay = Math.min(Number(rec.dueDay) || 1, maxDaysInMonth);
       const dueDate = `${year}-${pad(monthIndex + 1)}-${pad(actualDay)}`;
 
       const newBill = await this.create({
         description: rec.description,
-        amount: rec.amount,
-        dueDate: dueDate,
+        amount: Number(rec.baseAmount ?? rec.amount) || 0,
+        dueDate,
         dueDay: actualDay,
-        location: rec.location,
-        category: rec.category,
-        paymentMethod: rec.paymentMethod,
+        location: rec.location || 'LD',
+        category: rec.categoryId || rec.category || 'outros',
+        paymentMethod: rec.paymentMethod || 'pix',
         expenseType: 'fixa',
         status: 'pendente',
-        notes: rec.notes
+        notes: rec.notes || ''
       });
 
       return newBill;
     }
 
     /**
-     * Lança as despesas recorrentes selecionadas do repositório no mês especificado (sem duplicar já existentes)
+     * Lança as despesas fixas selecionadas de `public.fixed_expenses` na tabela `bills` no mês especificado
+     * (sem duplicar já existentes no mês)
      * @param {Array<string>} selectedIds
      * @param {number} year
      * @param {number} monthIndex (0 a 11)
+     * @param {Array<Object>|null} [sourceList=null]
+     * @param {Array<Object>|null} [existingBills=null]
      * @returns {Promise<{ created: Array<Object>, skipped: Array<Object> }>}
      */
-    async launchSelectedRecurringToMonth(selectedIds, year, monthIndex) {
+    async launchSelectedRecurringToMonth(selectedIds, year, monthIndex, sourceList = null, existingBills = null) {
       this._assertPeriodOpen(this.getPeriodKey(year, monthIndex), 'lançar despesas fixas');
-      const items = await this.getRecurringBills();
+      const items = Array.isArray(sourceList) && sourceList.length > 0
+        ? sourceList
+        : await this.getFixedExpenses();
       const targetItems = Array.isArray(selectedIds) && selectedIds.length > 0
-        ? items.filter((i) => selectedIds.includes(i.id))
+        ? items.filter((i) => selectedIds.map(String).includes(String(i.id)))
         : items;
-      const stored = await this.getAll();
+      const stored = Array.isArray(existingBills) ? existingBills : await this.getAll();
       const pad = (n) => String(n).padStart(2, '0');
       const monthPrefix = `${year}-${pad(monthIndex + 1)}`;
       const currentMonthBills = stored.filter((b) => b.dueDate && b.dueDate.startsWith(monthPrefix));
@@ -1922,7 +2147,7 @@
       const skipped = [];
 
       for (const rec of targetItems) {
-        const exists = currentMonthBills.some((b) => 
+        const exists = currentMonthBills.some((b) =>
           b.description.trim().toLowerCase() === rec.description.trim().toLowerCase()
         );
 
@@ -1930,22 +2155,23 @@
           skipped.push(rec);
         } else {
           const maxDaysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-          const actualDay = Math.min(rec.dueDay, maxDaysInMonth);
+          const actualDay = Math.min(Number(rec.dueDay) || 1, maxDaysInMonth);
           const dueDate = `${year}-${pad(monthIndex + 1)}-${pad(actualDay)}`;
 
           const b = await this.create({
             description: rec.description,
-            amount: rec.amount,
-            dueDate: dueDate,
+            amount: Number(rec.baseAmount ?? rec.amount) || 0,
+            dueDate,
             dueDay: actualDay,
-            location: rec.location,
-            category: rec.category,
-            paymentMethod: rec.paymentMethod,
+            location: rec.location || 'LD',
+            category: rec.categoryId || rec.category || 'outros',
+            paymentMethod: rec.paymentMethod || 'pix',
             expenseType: 'fixa',
             status: 'pendente',
-            notes: rec.notes
+            notes: rec.notes || ''
           });
           created.push(b);
+          currentMonthBills.push(b);
         }
       }
 
@@ -1953,51 +2179,16 @@
     }
 
     /**
-     * Lança todas as despesas recorrentes do repositório no mês especificado (sem duplicar já existentes)
+     * Lança todas as despesas fixas de `public.fixed_expenses` na tabela `bills` no mês especificado
+     * (sem duplicar já existentes no mês)
      * @param {number} year
      * @param {number} monthIndex (0 a 11)
+     * @param {Array<Object>|null} [sourceList=null]
+     * @param {Array<Object>|null} [existingBills=null]
      * @returns {Promise<{ created: Array<Object>, skipped: Array<Object> }>}
      */
-    async launchAllRecurringToMonth(year, monthIndex) {
-      this._assertPeriodOpen(this.getPeriodKey(year, monthIndex), 'lançar despesas fixas');
-      const items = await this.getRecurringBills();
-      const stored = await this.getAll();
-      const pad = (n) => String(n).padStart(2, '0');
-      const monthPrefix = `${year}-${pad(monthIndex + 1)}`;
-      const currentMonthBills = stored.filter((b) => b.dueDate && b.dueDate.startsWith(monthPrefix));
-
-      const created = [];
-      const skipped = [];
-
-      for (const rec of items) {
-        const exists = currentMonthBills.some((b) => 
-          b.description.trim().toLowerCase() === rec.description.trim().toLowerCase()
-        );
-
-        if (exists) {
-          skipped.push(rec);
-        } else {
-          const maxDaysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-          const actualDay = Math.min(rec.dueDay, maxDaysInMonth);
-          const dueDate = `${year}-${pad(monthIndex + 1)}-${pad(actualDay)}`;
-
-          const b = await this.create({
-            description: rec.description,
-            amount: rec.amount,
-            dueDate: dueDate,
-            dueDay: actualDay,
-            location: rec.location,
-            category: rec.category,
-            paymentMethod: rec.paymentMethod,
-            expenseType: 'fixa',
-            status: 'pendente',
-            notes: rec.notes
-          });
-          created.push(b);
-        }
-      }
-
-      return { created, skipped };
+    async launchAllRecurringToMonth(year, monthIndex, sourceList = null, existingBills = null) {
+      return this.launchSelectedRecurringToMonth([], year, monthIndex, sourceList, existingBills);
     }
   }
 
