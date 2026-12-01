@@ -38,8 +38,35 @@
 
     /**
      * Inicializa a aplicação restaurando o estado e tela anteriores
+     * Com timeout de segurança de 8s e garantia de ocultação do loading no finally
      */
     async init() {
+      let bootCompleted = false;
+
+      const forceFinishBootToLogin = async (reason) => {
+        if (bootCompleted) return;
+        bootCompleted = true;
+        console.warn('[App] Fallback de inicialização acionado:', reason);
+        try {
+          if (window.AuthService && typeof window.AuthService.clearLocalSession === 'function') {
+            await window.AuthService.clearLocalSession();
+          }
+        } catch {}
+        this._resetSessionState();
+        if (window.UIManager) {
+          window.UIManager.showLoginScreen();
+        } else {
+          document.documentElement.classList.remove('auth-state-booting');
+        }
+      };
+
+      // Timeout de segurança de 8 segundos: impede travamento infinito na tela "Carregando sistema..."
+      const safetyTimer = setTimeout(() => {
+        if (!bootCompleted || document.documentElement.classList.contains('auth-state-booting')) {
+          forceFinishBootToLogin('Timeout de 8 segundos na verificação de sessão/carregamento inicial');
+        }
+      }, 8000);
+
       try {
         this._bootstrappedUserId = null;
         this.loadSavedState();
@@ -50,13 +77,19 @@
         // 1. Inicializa o serviço de autenticação com Supabase
         await window.AuthService.init({
           onAuthenticated: async (user, profile) => {
-            await this._bootstrapAuthenticatedApp(user, profile);
+            try {
+              await this._bootstrapAuthenticatedApp(user, profile);
+            } finally {
+              bootCompleted = true;
+            }
           },
           onUnauthenticated: () => {
+            bootCompleted = true;
             this._resetSessionState();
             window.UIManager.showLoginScreen();
           },
           onPasswordRecovery: (user, meta = {}) => {
+            bootCompleted = true;
             this._resetSessionState();
             const isFirstAccess = Boolean(meta?.isFirstAccess || window.AuthService?.needsPasswordChange(user));
             window.UIManager.showResetPasswordScreen(user, isFirstAccess);
@@ -64,70 +97,135 @@
         });
       } catch (err) {
         console.error('Falha na inicialização da aplicação:', err);
+        await forceFinishBootToLogin(err?.message || 'Erro inesperado no init()');
+      } finally {
+        clearTimeout(safetyTimer);
+        bootCompleted = true;
+        // Garante que a tela de loading (#auth-boot-splash) SEMPRE seja ocultada
+        if (document.documentElement.classList.contains('auth-state-booting')) {
+          if (window.AuthService && window.AuthService.isAuthenticated()) {
+            window.UIManager?.hideAuthScreen();
+          } else {
+            window.UIManager?.showLoginScreen();
+          }
+          document.documentElement.classList.remove('auth-state-booting');
+        }
       }
     }
 
     /**
+     * Helper seguro com timeout e fallback individual para chamadas de inicialização
+     * @private
+     */
+    _safeBootCall(promiseFn, fallbackValue, label = 'carregamento', timeoutMs = 6000) {
+      let timerId = null;
+      return Promise.race([
+        Promise.resolve().then(promiseFn),
+        new Promise((_, reject) => {
+          timerId = setTimeout(() => reject(new Error(`Timeout em ${label}`)), timeoutMs);
+        })
+      ])
+        .catch((err) => {
+          console.warn(`[App] Falha não-bloqueante durante ${label} (usando fallback seguro):`, err?.message || err);
+          return fallbackValue;
+        })
+        .finally(() => {
+          if (timerId) clearTimeout(timerId);
+        });
+    }
+
+    /**
      * Inicializa e carrega os dados protegidos exatamente uma vez por sessão autenticada
+     * Todas as etapas possuem fallback individual e finally garantindo desbloqueio do loading
      * @param {Object} user
      * @param {Object} profile
      */
     async _bootstrapAuthenticatedApp(user, profile) {
       const userId = user?.id || profile?.id || 'authenticated';
-      window.UIManager.updateHeaderUserProfile(profile);
-      window.UIManager.applyRoleAccess(profile?.role);
 
-      if (this._bootstrappedUserId === userId) {
-        window.UIManager.hideAuthScreen();
-        return;
-      }
-      this._bootstrappedUserId = userId;
+      try {
+        window.UIManager.updateHeaderUserProfile(profile);
+        window.UIManager.applyRoleAccess(profile?.role);
 
-      // Carrega configurações e períodos fechados em paralelo
-      await Promise.all([
-        window.StorageService.getCategories(),
-        window.StorageService.getHolidayParams(),
-        window.StorageService.getHolidays(),
-        window.StorageService.getClosedPeriods()
-      ]);
-
-      window.UIManager.populateSelectOptions();
-      this.restoreUIState();
-
-      // Pré-renderização instantânea a partir do cache local (evita tela vazia no F5)
-      if (typeof window.StorageService._getStoredBills === 'function') {
-        const cachedBills = window.StorageService._getStoredBills();
-        if (Array.isArray(cachedBills) && cachedBills.length > 0) {
-          this.allBills = cachedBills;
-          this.applyFiltersAndRender();
+        if (this._bootstrappedUserId === userId) {
+          window.UIManager.hideAuthScreen();
+          return;
         }
-      }
+        this._bootstrappedUserId = userId;
 
-      // Desbloqueia a interface com transição suave assim que o layout já está montado
-      window.UIManager.hideAuthScreen();
+        // Carrega configurações e períodos fechados em paralelo com tratamento individual (nunca trava o boot)
+        await Promise.all([
+          this._safeBootCall(() => window.StorageService.getCategories(), window.AppConfig.CATEGORIES || {}, 'categorias'),
+          this._safeBootCall(() => window.StorageService.getHolidayParams(), window.AppConfig.HOLIDAY_PARAMS || {}, 'parâmetros de feriados'),
+          this._safeBootCall(() => window.StorageService.getHolidays(), [], 'feriados'),
+          this._safeBootCall(() => window.StorageService.getClosedPeriods(), {}, 'períodos fechados')
+        ]);
 
-      // Consulta direto da tabela public.profiles e só abre o modal se o banco retornar estritamente true
-      let mustChangePass = false;
-      if (window.AuthService && window.AuthService.isLiveConfigured && user?.id) {
-        mustChangePass = (await window.AuthService.checkMustChangePassword(user.id)) === true;
-      } else {
-        mustChangePass = profile?.must_change_password === true;
-      }
+        try {
+          window.UIManager.populateSelectOptions();
+          this.restoreUIState();
+        } catch (uiErr) {
+          console.warn('[App] Aviso ao restaurar estado inicial da UI:', uiErr);
+        }
 
-      if (mustChangePass === true) {
-        window.UIManager.openChangePasswordModal({ mandatory: true });
-      } else {
-        window.UIManager.closeChangePasswordModal(true);
-      }
+        // Pré-renderização instantânea a partir do cache local (evita tela vazia no F5)
+        try {
+          if (typeof window.StorageService._getStoredBills === 'function') {
+            const cachedBills = window.StorageService._getStoredBills();
+            if (Array.isArray(cachedBills) && cachedBills.length > 0) {
+              this.allBills = cachedBills;
+              this.applyFiltersAndRender();
+            }
+          }
+        } catch (cacheErr) {
+          console.warn('[App] Aviso na pré-renderização de cache:', cacheErr);
+        }
 
-      // Sincroniza dados atualizados diretamente do Supabase
-      await this.loadData(true);
+        // Desbloqueia a interface imediatamente assim que o layout já está montado
+        window.UIManager.hideAuthScreen();
 
-      // Ativa sincronização em tempo real com o banco de dados Supabase
-      if (typeof window.StorageService.subscribeRealtime === 'function') {
-        window.StorageService.subscribeRealtime((tableName) => {
-          this._handleRealtimeUpdate(tableName);
-        });
+        // Consulta direto da tabela public.profiles (com fallback seguro) e só abre o modal se for estritamente true
+        let mustChangePass = false;
+        if (window.AuthService && window.AuthService.isLiveConfigured && user?.id) {
+          mustChangePass = (await this._safeBootCall(
+            () => window.AuthService.checkMustChangePassword(user.id),
+            false,
+            'verificação must_change_password',
+            5000
+          )) === true;
+        } else {
+          mustChangePass = profile?.must_change_password === true;
+        }
+
+        if (mustChangePass === true) {
+          window.UIManager.openChangePasswordModal({ mandatory: true });
+        } else {
+          window.UIManager.closeChangePasswordModal(true);
+        }
+
+        // Sincroniza despesas atualizadas diretamente do Supabase (já possui try/catch interno)
+        await this.loadData(true);
+
+        // Ativa sincronização em tempo real com o banco de dados Supabase
+        try {
+          if (typeof window.StorageService.subscribeRealtime === 'function') {
+            window.StorageService.subscribeRealtime((tableName) => {
+              this._handleRealtimeUpdate(tableName);
+            });
+          }
+        } catch (rtErr) {
+          console.warn('[App] Aviso ao ativar Realtime:', rtErr);
+        }
+      } catch (err) {
+        console.error('[App] Erro durante bootstrap autenticado:', err);
+        window.UIManager?.showToast('Alguns dados não puderam ser carregados completamente. Tente atualizar.', 'warning', 5000);
+      } finally {
+        // Garante que a tela de loading SEMPRE desapareça, mesmo em caso de erro inesperado
+        if (window.UIManager) {
+          window.UIManager.hideAuthScreen();
+        } else {
+          document.documentElement.classList.remove('auth-state-booting');
+        }
       }
     }
 

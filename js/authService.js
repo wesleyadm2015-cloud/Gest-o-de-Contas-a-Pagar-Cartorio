@@ -124,6 +124,53 @@
     }
 
     /**
+     * Executa uma promise com timeout de segurança (evita travamento infinito no boot)
+     * @private
+     */
+    _withTimeout(promise, ms = 8000, label = 'Operação de autenticação') {
+      let timerId = null;
+      const timeoutPromise = new Promise((_, reject) => {
+        timerId = setTimeout(() => {
+          reject(new Error(`${label} excedeu o tempo limite (${Math.round(ms / 1000)}s).`));
+        }, ms);
+      });
+      return Promise.race([promise, timeoutPromise]).finally(() => {
+        if (timerId) clearTimeout(timerId);
+      });
+    }
+
+    /**
+     * Limpa tokens locais potencialmente corrompidos/expirados sem depender de rede
+     */
+    async clearLocalSession() {
+      try {
+        if (this._client && this._client.auth && typeof this._client.auth.signOut === 'function') {
+          await this._withTimeout(
+            this._client.auth.signOut({ scope: 'local' }),
+            2500,
+            'signOut local'
+          ).catch(() => {});
+        }
+      } catch {}
+
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith('sb-') && key.endsWith('-auth-token')) {
+            localStorage.removeItem(key);
+          }
+        }
+      } catch {}
+
+      this.currentUser = null;
+      this.currentProfile = null;
+      this.isRecoveryMode = false;
+      this.isFirstAccessValidation = false;
+      this._lastNotifiedUserId = null;
+      this._clearCachedProfile();
+    }
+
+    /**
      * Inicializa o serviço de autenticação, escuta mudanças de estado e valida a sessão ativa
      * @param {Object} callbacks { onAuthenticated, onUnauthenticated, onPasswordRecovery }
      */
@@ -205,7 +252,7 @@
         }
       };
 
-      const notifyAuthenticated = (user, profile) => {
+      const notifyAuthenticated = async (user, profile) => {
         if (!user) return;
         if (this.isRecoveryMode) {
           notifyPasswordChange(user, this.isFirstAccessValidation);
@@ -214,16 +261,24 @@
         if (this._lastNotifiedUserId === user.id) return;
         this._lastNotifiedUserId = user.id;
         if (typeof onAuthenticated === 'function') {
-          onAuthenticated(user, profile);
+          try {
+            await onAuthenticated(user, profile);
+          } catch (cbErr) {
+            console.error('[AuthService] Erro no callback onAuthenticated:', cbErr);
+            if (window.UIManager) {
+              window.UIManager.hideAuthScreen();
+            }
+          }
         }
       };
 
       // 2. Registra listener oficial de eventos do Supabase Auth
+      // Usa setTimeout(0) para chamadas assíncronas ao Supabase dentro do callback, evitando deadlock interno no SDK v2
       if (this._authSubscription && typeof this._authSubscription.unsubscribe === 'function') {
         this._authSubscription.unsubscribe();
       }
 
-      const { data: listenerData } = this._client.auth.onAuthStateChange(async (event, session) => {
+      const { data: listenerData } = this._client.auth.onAuthStateChange((event, session) => {
         console.log('[AuthService] Evento Supabase Auth:', event);
 
         if (event === 'PASSWORD_RECOVERY') {
@@ -233,30 +288,39 @@
         }
 
         if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session?.user) {
-          this.currentUser = session.user;
-          await this._loadUserProfile(session.user.id);
+          setTimeout(async () => {
+            try {
+              this.currentUser = session.user;
+              await this._withTimeout(this._loadUserProfile(session.user.id), 7000, 'Carregamento de perfil');
 
-          if (this.currentProfile && this.currentProfile.ativo === false) {
-            await this.logout();
-            if (window.UIManager) {
-              window.UIManager.showToast(
-                'Seu acesso está inativo. Entre em contato com o administrador Master.',
-                'error',
-                5000
-              );
+              if (this.currentProfile && this.currentProfile.ativo === false) {
+                await this.logout();
+                if (window.UIManager) {
+                  window.UIManager.showToast(
+                    'Seu acesso está inativo. Entre em contato com o administrador Master.',
+                    'error',
+                    5000
+                  );
+                }
+                if (typeof onUnauthenticated === 'function') onUnauthenticated();
+                return;
+              }
+
+              if (this.isRecoveryMode) {
+                notifyPasswordChange(session.user, this.isFirstAccessValidation);
+                return;
+              }
+
+              if (event === 'SIGNED_IN') {
+                await notifyAuthenticated(this.currentUser, this.currentProfile);
+              }
+            } catch (evtErr) {
+              console.warn('[AuthService] Erro ao processar evento auth:', evtErr);
+              if (event === 'SIGNED_IN' && this.currentUser) {
+                await notifyAuthenticated(this.currentUser, this.currentProfile);
+              }
             }
-            if (typeof onUnauthenticated === 'function') onUnauthenticated();
-            return;
-          }
-
-          if (this.isRecoveryMode) {
-            notifyPasswordChange(session.user, this.isFirstAccessValidation);
-            return;
-          }
-
-          if (event === 'SIGNED_IN') {
-            notifyAuthenticated(this.currentUser, this.currentProfile);
-          }
+          }, 0);
         } else if (event === 'SIGNED_OUT') {
           this.currentUser = null;
           this.currentProfile = null;
@@ -272,16 +336,20 @@
 
       this._authSubscription = listenerData?.subscription || null;
 
-      // 3. Verifica sessão existente ao carregar a página (com restauração instantânea no F5)
+      // 3. Verifica sessão existente ao carregar a página (com timeout de 8s e restauração segura)
       try {
-        const { data: { session }, error } = await this._client.auth.getSession();
+        const { data: { session }, error } = await this._withTimeout(
+          this._client.auth.getSession(),
+          8000,
+          'Verificação de sessão'
+        );
         if (error) throw error;
 
         if (session && session.user) {
           this.currentUser = session.user;
 
           if (this.isRecoveryMode) {
-            await this._loadUserProfile(session.user.id);
+            await this._withTimeout(this._loadUserProfile(session.user.id), 6000, 'Perfil de recuperação').catch(() => {});
             notifyPasswordChange(session.user, this.isFirstAccessValidation);
             return;
           }
@@ -291,7 +359,7 @@
           const cachedProfile = this._getCachedProfile(session.user.id);
           if (cachedProfile && cachedProfile.ativo !== false) {
             this.currentProfile = cachedProfile;
-            notifyAuthenticated(this.currentUser, this.currentProfile);
+            await notifyAuthenticated(this.currentUser, this.currentProfile);
 
             // Revalidação silenciosa em background (inclui checagem de must_change_password)
             this._loadUserProfile(session.user.id).then(async (freshProfile) => {
@@ -314,7 +382,7 @@
             return;
           }
 
-          await this._loadUserProfile(session.user.id);
+          await this._withTimeout(this._loadUserProfile(session.user.id), 7000, 'Carregamento do perfil');
 
           if (this.currentProfile && this.currentProfile.ativo === false) {
             await this.logout();
@@ -322,7 +390,7 @@
             return;
           }
 
-          notifyAuthenticated(this.currentUser, this.currentProfile);
+          await notifyAuthenticated(this.currentUser, this.currentProfile);
         } else if (this.isRecoveryMode) {
           // Aguarda evento do Supabase processar o token da URL (ou exibe tela de nova senha)
           notifyPasswordChange(null, this.isFirstAccessValidation);
@@ -334,8 +402,8 @@
           }
         }
       } catch (err) {
-        console.error('[AuthService] Erro ao validar sessão inicial:', err);
-        this._lastNotifiedUserId = null;
+        console.error('[AuthService] Erro ou timeout ao validar sessão inicial:', err);
+        await this.clearLocalSession();
         if (typeof onUnauthenticated === 'function') {
           onUnauthenticated();
         }

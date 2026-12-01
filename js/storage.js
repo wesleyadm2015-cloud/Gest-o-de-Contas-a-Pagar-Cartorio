@@ -1327,8 +1327,7 @@
             if (cat) categoriesMap[cat.id] = cat;
           });
         } else if (!this._isMissingTableError(error)) {
-          console.error('[StorageService] Erro ao carregar categorias do Supabase:', error);
-          throw new Error(error.message || 'Erro ao carregar categorias do Supabase.');
+          console.warn('[StorageService] Aviso ao carregar categorias do Supabase (usando fallback local):', error.message);
         }
       }
 
