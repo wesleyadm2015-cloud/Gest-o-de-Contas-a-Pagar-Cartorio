@@ -1084,36 +1084,42 @@
 
     _mapRowToCategory(row) {
       if (!row || !row.id) return null;
+      const displayName = String(row.name || row.label || row.id).trim();
+      const hexColor = String(row.color || '#059669').trim();
       return {
         id: String(row.id),
-        label: String(row.label || row.id).trim(),
+        name: displayName,
+        label: displayName,
         icon: row.icon || 'tag',
-        color: row.color || '#059669',
+        color: hexColor,
         badgeClass:
           row.badge_class ||
           row.badgeClass ||
           'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800',
-        isCustom: row.is_custom !== false
+        isCustom: true
       };
     }
 
     _mapCategoryToRow(cat) {
       return {
         id: String(cat.id),
-        label: String(cat.label || cat.id).trim(),
-        icon: cat.icon || 'tag',
-        color: cat.color || '#059669',
-        badge_class:
-          cat.badgeClass ||
-          cat.badge_class ||
-          'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800',
-        is_custom: cat.isCustom !== false,
-        updated_at: new Date().toISOString()
+        name: String(cat.name || cat.label || cat.id).trim(),
+        color: String(cat.color || '#059669').trim()
       };
     }
 
+    _slugifyCategoryId(name) {
+      const slug = String(name || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+      return 'cat_' + (slug || Date.now().toString(36));
+    }
+
     /**
-     * Retorna todas as categorias de despesas gerenciáveis (sincronizado com `public.categories`)
+     * Retorna todas as categorias de despesas ordenadas por `name` direto de `public.categories` no Supabase
      * @returns {Promise<Object>}
      */
     async getCategories() {
@@ -1124,46 +1130,17 @@
         const { data, error } = await supabase
           .from(this.categoriesTable)
           .select('*')
-          .order('label', { ascending: true });
+          .order('name', { ascending: true });
 
         if (!error) {
-          if (Array.isArray(data) && data.length > 0) {
-            categoriesMap = {};
-            data.forEach((row) => {
-              const cat = this._mapRowToCategory(row);
-              if (cat) categoriesMap[cat.id] = cat;
-            });
-          } else {
-            // Tabela existe mas está vazia: semeia a partir do cache local ou padrões do AppConfig
-            let seedObj = window.AppConfig.CATEGORIES || {};
-            try {
-              const raw = localStorage.getItem(this.categoriesKey);
-              if (raw) {
-                const parsed = JSON.parse(raw);
-                if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
-                  seedObj = parsed;
-                }
-              }
-            } catch {}
-
-            const seedRows = Object.entries(seedObj).map(([k, v]) =>
-              this._mapCategoryToRow({ ...v, id: v?.id || k })
-            );
-            if (seedRows.length > 0) {
-              const { error: seedErr } = await supabase
-                .from(this.categoriesTable)
-                .upsert(seedRows, { onConflict: 'id' });
-              if (!seedErr) {
-                categoriesMap = {};
-                seedRows.forEach((row) => {
-                  const cat = this._mapRowToCategory(row);
-                  if (cat) categoriesMap[cat.id] = cat;
-                });
-              }
-            }
-          }
+          categoriesMap = {};
+          (data || []).forEach((row) => {
+            const cat = this._mapRowToCategory(row);
+            if (cat) categoriesMap[cat.id] = cat;
+          });
         } else if (!this._isMissingTableError(error)) {
-          console.warn('[StorageService] Aviso ao carregar categorias do Supabase:', error.message);
+          console.error('[StorageService] Erro ao carregar categorias do Supabase:', error);
+          throw new Error(error.message || 'Erro ao carregar categorias do Supabase.');
         }
       }
 
@@ -1188,68 +1165,58 @@
     }
 
     /**
-     * Salva ou atualiza qualquer categoria diretamente no Supabase e no cache local
+     * Cria ou atualiza uma categoria direto em `public.categories` no Supabase (upsert id, name, color)
      * @param {Object} catData
      * @returns {Promise<Object>}
      */
     async saveCategory(catData) {
-      const categories = await this.getCategories();
-      let catId = catData.id;
-
-      if (!catId) {
-        const slug = String(catData.label || '')
-          .toLowerCase()
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .replace(/[^a-z0-9]/g, '_');
-        catId = 'cat_' + (slug || Date.now().toString(36));
+      const displayName = String(catData.name || catData.label || '').trim();
+      if (!displayName) {
+        throw new Error('Informe o nome da categoria.');
       }
 
-      const existing = categories[catId] || {};
-      const label = String(catData.label || existing.label || 'Nova Categoria').trim();
-      const icon = catData.icon || existing.icon || 'tag';
-      const color = catData.color || existing.color || '#059669';
-
-      const updatedCat = {
-        ...existing,
-        id: catId,
-        label,
-        icon,
-        color,
-        badgeClass:
-          existing.badgeClass ||
-          'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800',
-        isCustom: true
-      };
+      const catId = String(catData.id || '').trim() || this._slugifyCategoryId(displayName);
+      const color = String(catData.color || '#059669').trim();
+      const rowPayload = this._mapCategoryToRow({ id: catId, name: displayName, color });
 
       const supabase = this._getSupabase();
-      if (supabase) {
-        const { error } = await supabase
-          .from(this.categoriesTable)
-          .upsert([this._mapCategoryToRow(updatedCat)], { onConflict: 'id' });
+      let savedCat = this._mapRowToCategory(rowPayload);
 
-        if (error && !this._isMissingTableError(error)) {
+      if (supabase) {
+        const { data, error } = await supabase
+          .from(this.categoriesTable)
+          .upsert([rowPayload], { onConflict: 'id' })
+          .select()
+          .single();
+
+        if (error) {
           console.error('[StorageService] Erro ao salvar categoria no Supabase:', error);
           throw new Error(error.message || 'Erro ao gravar categoria no Supabase.');
         }
+
+        if (data) {
+          savedCat = this._mapRowToCategory(data);
+        }
+
+        // Recarrega o mapa ordenado por name direto do Supabase
+        await this.getCategories();
+        return savedCat;
       }
 
-      categories[catId] = updatedCat;
+      const categories = { ...(window.AppConfig.CATEGORIES || {}) };
+      categories[catId] = savedCat;
       window.AppConfig.CATEGORIES = categories;
       localStorage.setItem(this.categoriesKey, JSON.stringify(categories));
-      return updatedCat;
+      return savedCat;
     }
 
     /**
-     * Remove uma categoria de despesa no Supabase e reatribui contas/fixas vinculadas
+     * Remove uma categoria de `public.categories` no Supabase e atualiza referências vinculadas
      * @param {string} catId
      * @returns {Promise<boolean>}
      */
     async deleteCategory(catId) {
-      const categories = await this.getCategories();
-      if (!categories[catId]) {
-        return false;
-      }
+      if (!catId) return false;
 
       const supabase = this._getSupabase();
       if (supabase) {
@@ -1258,12 +1225,13 @@
           .delete()
           .eq('id', catId);
 
-        if (error && !this._isMissingTableError(error)) {
+        if (error) {
           console.error('[StorageService] Erro ao excluir categoria no Supabase:', error);
           throw new Error(error.message || 'Erro ao excluir categoria no Supabase.');
         }
       }
 
+      const categories = { ...(window.AppConfig.CATEGORIES || {}) };
       delete categories[catId];
       window.AppConfig.CATEGORIES = categories;
       localStorage.setItem(this.categoriesKey, JSON.stringify(categories));
@@ -1319,6 +1287,10 @@
           }
         }
       } catch {}
+
+      if (supabase) {
+        await this.getCategories();
+      }
 
       return true;
     }

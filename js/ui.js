@@ -1221,14 +1221,18 @@
      * Popula os selects do modal e da barra de filtros com base nas categorias e constantes
      */
     populateSelectOptions() {
+      const sortedCategories = Object.values(window.AppConfig.CATEGORIES || {}).sort((a, b) =>
+        String(a.name || a.label || '').localeCompare(String(b.name || b.label || ''), 'pt-BR')
+      );
+
       // Categoria no formulário de Nova / Editar Conta
       const modalCategorySelect = document.getElementById('bill-category');
       if (modalCategorySelect) {
         const currentVal = modalCategorySelect.value;
-        modalCategorySelect.innerHTML = Object.values(window.AppConfig.CATEGORIES)
-          .map((cat) => `<option value="${cat.id}">${cat.label}</option>`)
+        modalCategorySelect.innerHTML = sortedCategories
+          .map((cat) => `<option value="${cat.id}">${cat.name || cat.label}</option>`)
           .join('');
-        if (currentVal && window.AppConfig.CATEGORIES[currentVal]) {
+        if (currentVal && window.AppConfig.CATEGORIES && window.AppConfig.CATEGORIES[currentVal]) {
           modalCategorySelect.value = currentVal;
         }
       }
@@ -1250,12 +1254,14 @@
       if (filterCategorySelect) {
         const currentFilterVal = filterCategorySelect.value || 'todos';
         let options = `<option value="todos">🏷️ Categoria: Todas</option>`;
-        options += Object.values(window.AppConfig.CATEGORIES || {})
-          .map((cat) => `<option value="${cat.id}">🏷️ ${cat.label}</option>`)
+        options += sortedCategories
+          .map((cat) => `<option value="${cat.id}">🏷️ ${cat.name || cat.label}</option>`)
           .join('');
         filterCategorySelect.innerHTML = options;
-        if (currentFilterVal && (currentFilterVal === 'todos' || window.AppConfig.CATEGORIES[currentFilterVal])) {
+        if (currentFilterVal && (currentFilterVal === 'todos' || (window.AppConfig.CATEGORIES && window.AppConfig.CATEGORIES[currentFilterVal]))) {
           filterCategorySelect.value = currentFilterVal;
+        } else {
+          filterCategorySelect.value = 'todos';
         }
       }
 
@@ -1276,10 +1282,10 @@
       const recurringCategorySelect = document.getElementById('recurring-category');
       if (recurringCategorySelect) {
         const currentVal = recurringCategorySelect.value;
-        recurringCategorySelect.innerHTML = Object.values(window.AppConfig.CATEGORIES)
-          .map((cat) => `<option value="${cat.id}">${cat.label}</option>`)
+        recurringCategorySelect.innerHTML = sortedCategories
+          .map((cat) => `<option value="${cat.id}">${cat.name || cat.label}</option>`)
           .join('');
-        if (currentVal && window.AppConfig.CATEGORIES[currentVal]) {
+        if (currentVal && window.AppConfig.CATEGORIES && window.AppConfig.CATEGORIES[currentVal]) {
           recurringCategorySelect.value = currentVal;
         }
       }
@@ -1301,8 +1307,8 @@
         const currentVal = reportCatSelect.value;
         const hasValidCurrent = Boolean(currentVal && currentVal !== 'todas' && window.AppConfig.CATEGORIES && window.AppConfig.CATEGORIES[currentVal]);
         let options = `<option value="" disabled ${!hasValidCurrent ? 'selected' : ''}>Selecione uma Categoria...</option>`;
-        options += Object.values(window.AppConfig.CATEGORIES || {})
-          .map((cat) => `<option value="${cat.id}" ${hasValidCurrent && currentVal === cat.id ? 'selected' : ''}>🏷️ ${cat.label}</option>`)
+        options += sortedCategories
+          .map((cat) => `<option value="${cat.id}" ${hasValidCurrent && currentVal === cat.id ? 'selected' : ''}>🏷️ ${cat.name || cat.label}</option>`)
           .join('');
         reportCatSelect.innerHTML = options;
         if (hasValidCurrent) {
@@ -2987,7 +2993,9 @@
       const sidebarBadge = document.getElementById('sidebar-count-categories');
       if (!container) return;
 
-      const cats = Object.values(categoriesObj || {});
+      const cats = Object.values(categoriesObj || {}).sort((a, b) =>
+        String(a.name || a.label || '').localeCompare(String(b.name || b.label || ''), 'pt-BR')
+      );
       const format = window.AppConfig.utils.formatBRL;
       const defaultIds = ['moradia', 'alimentacao', 'fixas', 'variaveis', 'negocios', 'lazer', 'transporte', 'saude', 'educacao', 'outros'];
 
@@ -3014,6 +3022,7 @@
 
       container.innerHTML = cats.map((cat) => {
         const catBills = bills.filter((b) => b.category === cat.id);
+        const catDisplayName = cat.name || cat.label || cat.id;
 
         return `
           <tr class="hover:bg-emerald-50/50 dark:hover:bg-slate-800/40 transition-colors group" data-cat-id="${cat.id}">
@@ -3025,7 +3034,7 @@
                 </div>
                 <div class="min-w-0">
                   <div class="font-bold text-xs text-slate-900 dark:text-white truncate flex items-center gap-1.5">
-                    <span>${cat.label}</span>
+                    <span>${catDisplayName}</span>
                   </div>
                   <div class="text-[10px] text-slate-400 font-mono">
                     ID: ${cat.id}
@@ -3050,10 +3059,10 @@
                   type="button"
                   class="btn-edit-category px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 text-[11px] font-bold border border-emerald-200 dark:border-emerald-800 transition-all cursor-pointer active:scale-95 flex items-center gap-1 shadow-2xs"
                   data-cat-id="${cat.id}"
-                  data-cat-label="${cat.label}"
+                  data-cat-label="${catDisplayName}"
                   data-cat-icon="${cat.icon || 'tag'}"
                   data-cat-color="${cat.color || '#059669'}"
-                  title="Editar esta categoria (nome, cor ou ícone)"
+                  title="Editar esta categoria (nome ou cor)"
                 >
                   <i data-lucide="edit-2" class="w-3 h-3"></i>
                   <span>Editar</span>
@@ -3064,7 +3073,7 @@
                   type="button"
                   class="btn-delete-category p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
                   data-cat-id="${cat.id}"
-                  data-cat-label="${cat.label}"
+                  data-cat-label="${catDisplayName}"
                   data-bills-count="${catBills.length}"
                   title="Excluir categoria"
                 >
@@ -3089,13 +3098,14 @@
       const submitText = document.getElementById('btn-submit-category-text');
       const cancelBtn = document.getElementById('btn-cancel-cat-form');
 
+      const catDisplayName = cat.name || cat.label || '';
       if (idInput) idInput.value = cat.id || '';
-      if (nameInput) nameInput.value = cat.label || '';
+      if (nameInput) nameInput.value = catDisplayName;
       if (iconInput) iconInput.value = cat.icon || 'tag';
       if (colorInput) colorInput.value = cat.color || '#059669';
       if (colorHex) colorHex.textContent = cat.color || '#059669';
 
-      if (titleText) titleText.textContent = `Editar Categoria: ${cat.label}`;
+      if (titleText) titleText.textContent = `Editar Categoria: ${catDisplayName}`;
       if (submitText) submitText.textContent = 'Salvar Alterações';
       if (cancelBtn) cancelBtn.classList.remove('hidden');
 

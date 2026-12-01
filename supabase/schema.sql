@@ -309,13 +309,8 @@ USING (public.is_active_user());
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS public.categories (
   id TEXT PRIMARY KEY,
-  label TEXT NOT NULL,
-  icon TEXT NOT NULL DEFAULT 'tag',
-  color TEXT NOT NULL DEFAULT '#059669',
-  badge_class TEXT NOT NULL DEFAULT '',
-  is_custom BOOLEAN NOT NULL DEFAULT true,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+  name TEXT NOT NULL,
+  color TEXT NOT NULL DEFAULT '#059669'
 );
 
 ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;

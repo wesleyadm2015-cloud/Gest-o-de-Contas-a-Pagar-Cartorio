@@ -2639,15 +2639,21 @@
         }
 
         const isEditing = Boolean(existingId);
-        const catId = existingId || ('cat_' + label.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '_'));
+        const slug = label
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_+|_+$/g, '');
+        const catId = existingId || ('cat_' + (slug || Date.now().toString(36)));
 
         try {
-          await window.StorageService.saveCategory({ id: catId, label, icon, color });
+          await window.StorageService.saveCategory({ id: catId, name: label, label, icon, color });
           window.UIManager.showToast(isEditing ? `Categoria "${label}" atualizada no Supabase!` : `Categoria "${label}" adicionada no Supabase!`, 'success');
           
           window.UIManager.resetCategoryForm();
-          window.UIManager.populateSelectOptions();
           const categories = await window.StorageService.getCategories();
+          window.UIManager.populateSelectOptions();
           window.UIManager.renderExpenseCategories(categories, this.allBills);
           await this.updateAdminSidebarBadges();
           this.applyFiltersAndRender();
@@ -2698,9 +2704,12 @@
               if (success) {
                 window.UIManager.showToast(`Categoria "${catLabel}" removida do Supabase!`, 'success');
                 window.UIManager.resetCategoryForm();
+                if (this.activeFilters.category === catId) {
+                  this.activeFilters.category = 'todos';
+                }
+                const categories = await window.StorageService.getCategories();
                 window.UIManager.populateSelectOptions();
                 await this.loadData();
-                const categories = await window.StorageService.getCategories();
                 window.UIManager.renderExpenseCategories(categories, this.allBills);
                 await this.updateAdminSidebarBadges();
               } else {
