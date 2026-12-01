@@ -83,11 +83,12 @@
       }
       this._bootstrappedUserId = userId;
 
-      // Carrega configurações locais em paralelo (instantâneo)
+      // Carrega configurações e períodos fechados em paralelo
       await Promise.all([
         window.StorageService.getCategories(),
         window.StorageService.getHolidayParams(),
-        window.StorageService.getHolidays()
+        window.StorageService.getHolidays(),
+        window.StorageService.getClosedPeriods()
       ]);
 
       window.UIManager.populateSelectOptions();
@@ -179,7 +180,10 @@
             if (this.activeTab === 'feriados') {
               window.UIManager.renderHolidayParams(params);
             }
-            await window.StorageService.getBudgetSettings();
+            await Promise.all([
+              window.StorageService.getBudgetSettings(),
+              window.StorageService.getClosedPeriods()
+            ]);
             this.applyFiltersAndRender();
           }
         } catch (err) {
@@ -1246,8 +1250,40 @@
         this.handleMonthPDF(year, monthIndex, monthLabel);
       });
 
-      // 4. Delegação de Clique na Tabela Resumo Consolidada dos 12 Meses: Botão "Extrair Relatório" de cada Mês
-      document.getElementById('annual-summary-table-body')?.addEventListener('click', (e) => {
+      // 4. Delegação de Clique na Tabela Resumo Consolidada dos 12 Meses: Fechar/Reabrir Período e Extrair Relatório
+      document.getElementById('annual-summary-table-body')?.addEventListener('click', async (e) => {
+        const lockBtn = e.target.closest('.btn-toggle-period-lock');
+        if (lockBtn) {
+          const year = parseInt(lockBtn.dataset.year, 10);
+          const monthIndex = parseInt(lockBtn.dataset.month, 10);
+          const monthLabel = lockBtn.dataset.monthLabel || `${(window.AppConfig.MONTH_NAMES && window.AppConfig.MONTH_NAMES[monthIndex]) || 'Mês'} de ${year}`;
+          const isCurrentlyClosed = lockBtn.dataset.closed === 'true';
+
+          const confirmMsg = isCurrentlyClosed
+            ? `Deseja REABRIR o período de ${monthLabel}?\n\nApós reaberto, será possível cadastrar, editar, quitar e excluir despesas deste mês novamente.`
+            : `Deseja FECHAR o período de ${monthLabel}?\n\nApós fechado, nenhuma alteração poderá ser feita nas despesas deste mês até que o período seja reaberto.`;
+
+          if (!confirm(confirmMsg)) return;
+
+          lockBtn.disabled = true;
+          try {
+            if (isCurrentlyClosed) {
+              await window.StorageService.reopenPeriod(year, monthIndex);
+              window.UIManager.showToast(`Período de ${monthLabel} reaberto! Alterações liberadas.`, 'success', 4500);
+            } else {
+              await window.StorageService.closePeriod(year, monthIndex);
+              window.UIManager.showToast(`Período de ${monthLabel} fechado! Alterações bloqueadas até reabertura.`, 'info', 4500);
+            }
+            this.applyFiltersAndRender();
+          } catch (err) {
+            console.error('Erro ao alterar status do período:', err);
+            window.UIManager.showToast(err.message || 'Erro ao atualizar status do período no Supabase.', 'error', 5500);
+          } finally {
+            lockBtn.disabled = false;
+          }
+          return;
+        }
+
         const btn = e.target.closest('.btn-extract-month-statement');
         if (!btn) return;
         const year = parseInt(btn.dataset.year, 10);
@@ -1387,7 +1423,7 @@
           await this.loadData();
         } catch (err) {
           console.error('Falha ao atualizar NF/Doc:', err);
-          window.UIManager.showToast('Erro ao salvar Nota Fiscal/Doc.', 'error');
+          window.UIManager.showToast(err?.message || 'Erro ao salvar Nota Fiscal/Doc.', 'error', 5500);
         }
       });
 
@@ -1401,7 +1437,7 @@
           await this.loadData();
         } catch (err) {
           console.error('Falha ao limpar NF/Doc:', err);
-          window.UIManager.showToast('Erro ao remover dados.', 'error');
+          window.UIManager.showToast(err?.message || 'Erro ao remover dados.', 'error', 5500);
         }
       });
 
@@ -1514,6 +1550,7 @@
           const id = quickNfBtn.dataset.id;
           const bill = this.allBills.find((b) => b.id === id);
           if (bill) {
+            if (this._isBillPeriodLocked(bill, 'editar Nota Fiscal/Documento')) return;
             window.UIManager.openQuickNFModal(bill);
           }
           return;
@@ -2837,7 +2874,7 @@
             await this.loadData();
           } catch (err) {
             console.error('Erro ao lançar despesa recorrente:', err);
-            window.UIManager.showToast('Erro ao lançar despesa no mês.', 'error');
+            window.UIManager.showToast(err?.message || 'Erro ao lançar despesa no mês.', 'warning', 5500);
           }
           return;
         }
@@ -2965,22 +3002,27 @@
         const month = this.activeFilters.selectedMonth !== undefined ? Number(this.activeFilters.selectedMonth) : new Date().getMonth();
         const monthName = (window.AppConfig.MONTH_NAMES && window.AppConfig.MONTH_NAMES[month]) || 'Mês';
 
-        let result;
-        if (selectedIds.length > 0) {
-          result = await window.StorageService.launchSelectedRecurringToMonth(selectedIds, year, month);
-        } else {
-          result = await window.StorageService.launchAllRecurringToMonth(year, month);
-        }
+        try {
+          let result;
+          if (selectedIds.length > 0) {
+            result = await window.StorageService.launchSelectedRecurringToMonth(selectedIds, year, month);
+          } else {
+            result = await window.StorageService.launchAllRecurringToMonth(year, month);
+          }
 
-        if (result.created.length > 0) {
-          window.UIManager.showToast(`${result.created.length} despesa(s) fixa(s) lançada(s) em ${monthName}/${year}!`, 'success');
-          await this.loadData();
-          const updatedRecurring = await window.StorageService.getRecurringBills();
-          window.UIManager.renderExpenseFixedBills(updatedRecurring);
-        } else if (result.skipped.length > 0) {
-          window.UIManager.showToast(`As despesas fixas selecionadas já constam lançadas em ${monthName}/${year}.`, 'info');
-        } else {
-          window.UIManager.showToast('Nenhuma despesa fixa cadastrada no repositório.', 'warning');
+          if (result.created.length > 0) {
+            window.UIManager.showToast(`${result.created.length} despesa(s) fixa(s) lançada(s) em ${monthName}/${year}!`, 'success');
+            await this.loadData();
+            const updatedRecurring = await window.StorageService.getRecurringBills();
+            window.UIManager.renderExpenseFixedBills(updatedRecurring);
+          } else if (result.skipped.length > 0) {
+            window.UIManager.showToast(`As despesas fixas selecionadas já constam lançadas em ${monthName}/${year}.`, 'info');
+          } else {
+            window.UIManager.showToast('Nenhuma despesa fixa cadastrada no repositório.', 'warning');
+          }
+        } catch (err) {
+          console.error('Erro ao lançar despesas recorrentes no mês:', err);
+          window.UIManager.showToast(err?.message || 'Erro ao lançar despesas no mês.', 'warning', 5500);
         }
       });
 
@@ -3124,6 +3166,29 @@
     }
 
     /**
+     * Verifica se o período da despesa está fechado e exibe aviso amigável bloqueando a edição
+     * @param {Object} bill
+     * @param {string} actionLabel
+     * @returns {boolean} true se bloqueado
+     */
+    _isBillPeriodLocked(bill, actionLabel = 'fazer alterações') {
+      if (!bill || !bill.dueDate || !window.StorageService || typeof window.StorageService.isPeriodClosed !== 'function') {
+        return false;
+      }
+      if (window.StorageService.isPeriodClosed(bill.dueDate)) {
+        const key = window.StorageService.getPeriodKey(bill.dueDate);
+        const label = window.StorageService.formatPeriodLabel(key);
+        window.UIManager.showToast(
+          `O período de ${label} está FECHADO. Reabra o período no Painel de Relatórios para ${actionLabel}.`,
+          'warning',
+          5500
+        );
+        return true;
+      }
+      return false;
+    }
+
+    /**
      * Atualiza a data de pagamento diretamente pela coluna da tabela ou card
      * O usuário pode digitar livremente pelo teclado ou escolher no calendário
      * @param {string} id
@@ -3132,6 +3197,10 @@
     async handleInlinePaymentDateChange(id, newDate) {
       const bill = this.allBills.find((b) => b.id === id);
       if (!bill) return;
+      if (this._isBillPeriodLocked(bill, 'alterar a data de pagamento')) {
+        this.applyFiltersAndRender();
+        return;
+      }
 
       try {
         if (newDate) {
@@ -3152,7 +3221,8 @@
         await this.loadData();
       } catch (err) {
         console.error('Falha ao atualizar data de pagamento:', err);
-        window.UIManager.showToast('Erro ao atualizar data de pagamento.', 'error');
+        window.UIManager.showToast(err?.message || 'Erro ao atualizar data de pagamento.', 'error', 5500);
+        this.applyFiltersAndRender();
       }
     }
 
@@ -3165,6 +3235,10 @@
     async handleInlineStatusChange(id, newStatus) {
       const bill = this.allBills.find((b) => b.id === id);
       if (!bill) return;
+      if (this._isBillPeriodLocked(bill, 'alterar o status de pagamento')) {
+        this.applyFiltersAndRender();
+        return;
+      }
 
       try {
         if (newStatus === 'pago') {
@@ -3186,7 +3260,8 @@
         await this.loadData();
       } catch (err) {
         console.error('Falha ao atualizar status da conta:', err);
-        window.UIManager.showToast('Erro ao atualizar status.', 'error');
+        window.UIManager.showToast(err?.message || 'Erro ao atualizar status.', 'error', 5500);
+        this.applyFiltersAndRender();
       }
     }
 
@@ -3198,6 +3273,10 @@
     async handleInlineLocationChange(id, newLocation) {
       const bill = this.allBills.find((b) => b.id === id);
       if (!bill) return;
+      if (this._isBillPeriodLocked(bill, 'alterar o local da despesa')) {
+        this.applyFiltersAndRender();
+        return;
+      }
 
       try {
         await window.StorageService.update(id, { location: newLocation });
@@ -3205,7 +3284,8 @@
         await this.loadData();
       } catch (err) {
         console.error('Falha ao atualizar local da conta:', err);
-        window.UIManager.showToast('Erro ao atualizar local da conta.', 'error');
+        window.UIManager.showToast(err?.message || 'Erro ao atualizar local da conta.', 'error', 5500);
+        this.applyFiltersAndRender();
       }
     }
 
@@ -3217,6 +3297,10 @@
     async handleInlineExpenseTypeChange(id, newType) {
       const bill = this.allBills.find((b) => b.id === id);
       if (!bill) return;
+      if (this._isBillPeriodLocked(bill, 'alterar a classificação da despesa')) {
+        this.applyFiltersAndRender();
+        return;
+      }
 
       try {
         await window.StorageService.update(id, { expenseType: newType });
@@ -3225,7 +3309,8 @@
         await this.loadData();
       } catch (err) {
         console.error('Falha ao atualizar tipo F/V da conta:', err);
-        window.UIManager.showToast('Erro ao atualizar classificação da conta.', 'error');
+        window.UIManager.showToast(err?.message || 'Erro ao atualizar classificação da conta.', 'error', 5500);
+        this.applyFiltersAndRender();
       }
     }
 
@@ -3236,6 +3321,7 @@
     async handleQuickPayToggle(id) {
       const bill = this.allBills.find((b) => b.id === id);
       if (!bill) return;
+      if (this._isBillPeriodLocked(bill, 'alterar o pagamento')) return;
 
       const isCurrentlyPaid = bill.effectiveStatus === 'pago' || bill.status === 'pago';
       const newStatus = isCurrentlyPaid ? 'pendente' : 'pago';
@@ -3256,7 +3342,7 @@
         await this.loadData();
       } catch (err) {
         console.error('Falha ao alternar pagamento:', err);
-        window.UIManager.showToast('Erro ao atualizar status da conta.', 'error');
+        window.UIManager.showToast(err?.message || 'Erro ao atualizar status da conta.', 'error', 5500);
       }
     }
 
@@ -3268,6 +3354,7 @@
     async handleEditBill(id) {
       const rawBill = await window.StorageService.getById(id);
       if (!rawBill) return;
+      if (this._isBillPeriodLocked(rawBill, 'editar despesas')) return;
 
       const [enrichedBill] = window.BillService.enrichBills([rawBill]);
       if (enrichedBill) {
@@ -3282,6 +3369,7 @@
     async handlePromptDelete(id) {
       const bill = await window.StorageService.getById(id);
       if (bill) {
+        if (this._isBillPeriodLocked(bill, 'excluir despesas')) return;
         window.UIManager.openDeleteModal(bill);
       }
     }
@@ -3292,6 +3380,10 @@
     async handleDeleteConfirm() {
       const bill = window.UIManager.currentBillToDelete;
       if (!bill) return;
+      if (this._isBillPeriodLocked(bill, 'excluir despesas')) {
+        window.UIManager.closeDeleteModal();
+        return;
+      }
 
       try {
         await window.StorageService.delete(bill.id);
@@ -3300,7 +3392,7 @@
         await this.loadData();
       } catch (err) {
         console.error('Falha ao excluir conta:', err);
-        window.UIManager.showToast('Erro ao excluir conta.', 'error');
+        window.UIManager.showToast(err?.message || 'Erro ao excluir conta.', 'error', 5500);
       }
     }
 

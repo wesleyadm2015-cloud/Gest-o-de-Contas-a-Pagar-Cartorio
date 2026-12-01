@@ -194,6 +194,12 @@
       if (labelEl) {
         labelEl.textContent = `Total de ${monthNames[selectedMonth] || ''} / ${selectedYear}`;
       }
+
+      const closedBadge = document.getElementById('month-closed-badge');
+      if (closedBadge && window.StorageService && typeof window.StorageService.isPeriodClosed === 'function') {
+        const isClosed = window.StorageService.isPeriodClosed(selectedYear, selectedMonth);
+        closedBadge.classList.toggle('hidden', !isClosed);
+      }
     }
 
     /**
@@ -853,9 +859,18 @@
 
         tbody.innerHTML = monthlyData
           .map((m) => {
-            const mPaidPct = m.total > 0 ? ((m.paid / m.total) * 100).toFixed(0) : 0;
             const isThisMonth = isCurrentYear && m.monthIndex === currentMonthIdx;
-            const rowClass = isThisMonth ? 'bg-emerald-50/50 dark:bg-emerald-950/20 font-semibold' : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40';
+            const isClosed = Boolean(
+              window.StorageService &&
+              typeof window.StorageService.isPeriodClosed === 'function' &&
+              window.StorageService.isPeriodClosed(targetYear, m.monthIndex)
+            );
+            const rowClass = isClosed
+              ? 'bg-rose-50/35 dark:bg-rose-950/15 hover:bg-rose-50/60 dark:hover:bg-rose-950/25'
+              : isThisMonth
+              ? 'bg-emerald-50/50 dark:bg-emerald-950/20 font-semibold'
+              : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40';
+            const fullMonthLabel = m.label || `${m.monthName || 'Mês'} de ${targetYear}`;
 
             return `
               <tr class="${rowClass} transition-colors">
@@ -873,28 +888,48 @@
                   ${format(m.pending)}
                 </td>
                 <td class="py-2 px-3 text-center whitespace-nowrap">
-                  <span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                    mPaidPct >= 100
-                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                      : mPaidPct > 0
-                      ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
-                      : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                  }">
-                    ${mPaidPct}%
-                  </span>
+                  ${
+                    isClosed
+                      ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800">
+                           <i data-lucide="lock" class="w-3 h-3"></i>
+                           <span>Fechado</span>
+                         </span>`
+                      : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800">
+                           <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                           <span>Aberto</span>
+                         </span>`
+                  }
                 </td>
                 <td class="py-2 px-3 text-center whitespace-nowrap">
-                  <button
-                    type="button"
-                    class="btn-extract-month-statement inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-2xs transition-all active:scale-95 cursor-pointer"
-                    data-year="${targetYear}"
-                    data-month="${m.monthIndex}"
-                    data-month-label="${m.label || `${m.monthName || 'Mês'} de ${targetYear}`}"
-                    title="Extrair relatório completo das despesas de ${m.label || `${m.monthName || 'Mês'} de ${targetYear}`}"
-                  >
-                    <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
-                    <span>Extrair Relatório</span>
-                  </button>
+                  <div class="inline-flex items-center justify-center gap-1.5">
+                    <button
+                      type="button"
+                      class="btn-toggle-period-lock inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border shadow-2xs transition-all active:scale-95 cursor-pointer ${
+                        isClosed
+                          ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
+                          : 'bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border-slate-300 hover:border-rose-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700'
+                      }"
+                      data-year="${targetYear}"
+                      data-month="${m.monthIndex}"
+                      data-month-label="${fullMonthLabel}"
+                      data-closed="${isClosed ? 'true' : 'false'}"
+                      title="${isClosed ? `Reabrir período de ${fullMonthLabel} para permitir alterações` : `Fechar período de ${fullMonthLabel} para bloquear alterações`}"
+                    >
+                      <i data-lucide="${isClosed ? 'unlock' : 'lock'}" class="w-3.5 h-3.5"></i>
+                      <span>${isClosed ? 'Reabrir Período' : 'Fechar Período'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-extract-month-statement inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-2xs transition-all active:scale-95 cursor-pointer"
+                      data-year="${targetYear}"
+                      data-month="${m.monthIndex}"
+                      data-month-label="${fullMonthLabel}"
+                      title="Extrair relatório completo das despesas de ${fullMonthLabel}"
+                    >
+                      <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                      <span>Extrair Relatório</span>
+                    </button>
+                  </div>
                 </td>
               </tr>
             `;

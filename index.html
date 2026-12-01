@@ -650,6 +650,16 @@
             >
               <i data-lucide="chevron-right" class="w-4 h-4"></i>
             </button>
+
+            <!-- Badge de Período Fechado -->
+            <span
+              id="month-closed-badge"
+              class="hidden inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800 ml-1"
+              title="Este período está fechado. Reabra no Painel de Relatórios para fazer alterações."
+            >
+              <i data-lucide="lock" class="w-3 h-3"></i>
+              <span>Período Fechado</span>
+            </span>
           </div>
         </div>
       </div>
@@ -1124,7 +1134,7 @@
                 <th class="py-2 px-3 text-right">Despesas do Mês</th>
                 <th class="py-2 px-3 text-right">Valores Pagos</th>
                 <th class="py-2 px-3 text-right">Saldo a Pagar</th>
-                <th class="py-2 px-3 text-center">% Quitado</th>
+                <th class="py-2 px-3 text-center">Status</th>
                 <th class="py-2 px-3 text-center">Ações</th>
               </tr>
             </thead>
@@ -3140,16 +3150,16 @@
   <!-- ========================================================================= -->
   <!-- SCRIPTS DA APLICAÇÃO (CARREGADOS NA ORDEM DE DEPENDÊNCIA)                 -->
   <!-- ========================================================================= -->
-  <script src="./js/supabaseConfig.js?v=20261201_catsync"></script>
-  <script src="./js/authService.js?v=20261201_catsync"></script>
-  <script src="./js/config.js?v=20261201_catsync"></script>
-  <script src="./js/mockData.js?v=20261201_catsync"></script>
-  <script src="./js/storage.js?v=20261201_catsync"></script>
-  <script src="./js/billService.js?v=20261201_catsync"></script>
-  <script src="./js/chartService.js?v=20261201_catsync"></script>
-  <script src="./js/exportService.js?v=20261201_catsync"></script>
-  <script src="./js/ui.js?v=20261201_catsync"></script>
-  <script src="./js/app.js?v=20261201_catsync"></script>
+  <script src="./js/supabaseConfig.js?v=20261201_periodlock"></script>
+  <script src="./js/authService.js?v=20261201_periodlock"></script>
+  <script src="./js/config.js?v=20261201_periodlock"></script>
+  <script src="./js/mockData.js?v=20261201_periodlock"></script>
+  <script src="./js/storage.js?v=20261201_periodlock"></script>
+  <script src="./js/billService.js?v=20261201_periodlock"></script>
+  <script src="./js/chartService.js?v=20261201_periodlock"></script>
+  <script src="./js/exportService.js?v=20261201_periodlock"></script>
+  <script src="./js/ui.js?v=20261201_periodlock"></script>
+  <script src="./js/app.js?v=20261201_periodlock"></script>
 
 </body>
 </html>

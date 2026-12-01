@@ -17,11 +17,13 @@
       this.holidayParamsKey = 'contadiaria_holiday_params_v1';
       this.budgetKey = 'contadiaria_budget_settings_v1';
       this.recurringKey = 'contadiaria_recurring_expenses_v1';
+      this.closedPeriodsKey = 'contadiaria_closed_periods_v1';
       this.billsTable = 'bills';
       this.categoriesTable = 'categories';
       this.holidaysTable = 'holidays';
       this.recurringTable = 'recurring_bills';
       this.settingsTable = 'app_settings';
+      this._closedPeriodsCache = null;
       this._realtimeChannel = null;
       this._init();
     }
@@ -395,6 +397,8 @@
         throw new Error('Permissão negada para cadastrar novas despesas.');
       }
 
+      this._assertPeriodOpen(billData?.dueDate, 'cadastrar novas despesas');
+
       const supabase = this._getSupabase();
 
       if (supabase) {
@@ -436,6 +440,14 @@
     async update(id, updates) {
       if (window.AuthService && window.AuthService.isLiveConfigured && !window.AuthService.hasPermission('update_bill')) {
         throw new Error('Permissão negada para atualizar despesas.');
+      }
+
+      const existingBill = this._getStoredBills().find((b) => String(b.id) === String(id)) || (await this.getById(id));
+      if (existingBill && existingBill.dueDate) {
+        this._assertPeriodOpen(existingBill.dueDate, 'alterar despesas');
+      }
+      if (updates && updates.dueDate) {
+        this._assertPeriodOpen(updates.dueDate, 'mover ou alterar despesas');
       }
 
       const supabase = this._getSupabase();
@@ -483,6 +495,11 @@
     async delete(id) {
       if (window.AuthService && window.AuthService.isLiveConfigured && !window.AuthService.hasPermission('delete_bill')) {
         throw new Error('Permissão negada para excluir despesas.');
+      }
+
+      const existingBill = this._getStoredBills().find((b) => String(b.id) === String(id)) || (await this.getById(id));
+      if (existingBill && existingBill.dueDate) {
+        this._assertPeriodOpen(existingBill.dueDate, 'excluir despesas');
       }
 
       const supabase = this._getSupabase();
@@ -668,6 +685,163 @@
       localStorage.setItem(this.settingsKey, JSON.stringify(settings));
       await this._saveRemoteSetting('general_settings', settings);
       return settings;
+    }
+
+    // =========================================================================
+    // CONTROLE DE FECHAMENTO / REABERTURA DE PERÍODOS MENSAIS (YYYY-MM)
+    // =========================================================================
+
+    /**
+     * Converte (year, monthIndex 0-11) ou data ISO (YYYY-MM-DD) para chave 'YYYY-MM'
+     * @param {number|string} yearOrDateStr
+     * @param {number|null} [monthIndex=null]
+     * @returns {string|null}
+     */
+    getPeriodKey(yearOrDateStr, monthIndex = null) {
+      if (yearOrDateStr === null || yearOrDateStr === undefined || yearOrDateStr === '') {
+        return null;
+      }
+
+      if (monthIndex !== null && monthIndex !== undefined) {
+        const y = Number(yearOrDateStr);
+        const m = Number(monthIndex);
+        if (isNaN(y) || isNaN(m) || m < 0 || m > 11) return null;
+        return `${y}-${String(m + 1).padStart(2, '0')}`;
+      }
+
+      const str = String(yearOrDateStr).trim();
+      const match = str.match(/^(\d{4})-(\d{2})/);
+      if (match) {
+        return `${match[1]}-${match[2]}`;
+      }
+      return null;
+    }
+
+    /**
+     * Formata chave 'YYYY-MM' para rótulo legível (ex: 'Novembro/2026')
+     * @param {string} periodKey
+     * @returns {string}
+     */
+    formatPeriodLabel(periodKey) {
+      if (!periodKey || !String(periodKey).includes('-')) return String(periodKey || '');
+      const [yStr, mStr] = String(periodKey).split('-');
+      const mIdx = parseInt(mStr, 10) - 1;
+      const monthNames = (window.AppConfig && window.AppConfig.MONTH_NAMES) || [
+        'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+        'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+      ];
+      const mName = monthNames[mIdx] || mStr;
+      return `${mName}/${yStr}`;
+    }
+
+    _readLocalClosedPeriods() {
+      if (this._closedPeriodsCache && typeof this._closedPeriodsCache === 'object') {
+        return this._closedPeriodsCache;
+      }
+      try {
+        const raw = localStorage.getItem(this.closedPeriodsKey);
+        const parsed = raw ? JSON.parse(raw) : {};
+        this._closedPeriodsCache = parsed && typeof parsed === 'object' ? parsed : {};
+      } catch {
+        this._closedPeriodsCache = {};
+      }
+      return this._closedPeriodsCache;
+    }
+
+    /**
+     * Carrega o mapa de períodos fechados direto de `app_settings` no Supabase
+     * @returns {Promise<Object>}
+     */
+    async getClosedPeriods() {
+      const localFallback = this._readLocalClosedPeriods();
+      const remote = await this._getRemoteSetting('closed_periods');
+
+      if (remote.available) {
+        if (remote.value && typeof remote.value === 'object') {
+          this._closedPeriodsCache = remote.value;
+          try {
+            localStorage.setItem(this.closedPeriodsKey, JSON.stringify(remote.value));
+          } catch {}
+          return remote.value;
+        }
+        this._closedPeriodsCache = localFallback;
+        return localFallback;
+      }
+
+      return localFallback;
+    }
+
+    /**
+     * Verifica sincronamente se um período (YYYY-MM, data ISO ou year + monthIndex) está fechado
+     * @param {number|string} yearOrDateStr
+     * @param {number|null} [monthIndex=null]
+     * @returns {boolean}
+     */
+    isPeriodClosed(yearOrDateStr, monthIndex = null) {
+      const key = this.getPeriodKey(yearOrDateStr, monthIndex);
+      if (!key) return false;
+      const map = this._readLocalClosedPeriods();
+      const entry = map[key];
+      return Boolean(entry === true || (entry && entry.closed === true));
+    }
+
+    /**
+     * Lança erro amigável se o período estiver fechado
+     * @private
+     */
+    _assertPeriodOpen(yearOrDateStr, actionLabel = 'fazer alterações') {
+      const key = this.getPeriodKey(yearOrDateStr);
+      if (key && this.isPeriodClosed(key)) {
+        const label = this.formatPeriodLabel(key);
+        throw new Error(
+          `O período de ${label} está FECHADO. Reabra o período no Painel de Relatórios para ${actionLabel}.`
+        );
+      }
+    }
+
+    /**
+     * Fecha um período mensal (impede alterações até ser reaberto) e sincroniza com o Supabase
+     * @param {number} year
+     * @param {number} monthIndex (0-11)
+     */
+    async closePeriod(year, monthIndex) {
+      const key = this.getPeriodKey(year, monthIndex);
+      if (!key) throw new Error('Período inválido para fechamento.');
+
+      const current = { ...(await this.getClosedPeriods()) };
+      const profile = window.AuthService?.getCurrentProfile?.();
+      current[key] = {
+        closed: true,
+        closedAt: new Date().toISOString(),
+        closedBy: profile?.nome || profile?.email || 'Usuário'
+      };
+
+      await this._saveRemoteSetting('closed_periods', current);
+      this._closedPeriodsCache = current;
+      try {
+        localStorage.setItem(this.closedPeriodsKey, JSON.stringify(current));
+      } catch {}
+      return current;
+    }
+
+    /**
+     * Reabre um período mensal previamente fechado e sincroniza com o Supabase
+     * @param {number} year
+     * @param {number} monthIndex (0-11)
+     */
+    async reopenPeriod(year, monthIndex) {
+      const key = this.getPeriodKey(year, monthIndex);
+      if (!key) throw new Error('Período inválido para reabertura.');
+
+      const current = { ...(await this.getClosedPeriods()) };
+      delete current[key];
+
+      await this._saveRemoteSetting('closed_periods', current);
+      this._closedPeriodsCache = current;
+      try {
+        localStorage.setItem(this.closedPeriodsKey, JSON.stringify(current));
+      } catch {}
+      return current;
     }
 
     // =========================================================================
@@ -1641,6 +1815,7 @@
      * @returns {Promise<Object>}
      */
     async launchRecurringBillToMonth(recurringId, year, monthIndex) {
+      this._assertPeriodOpen(this.getPeriodKey(year, monthIndex), 'lançar despesas fixas');
       const items = await this.getRecurringBills();
       const rec = items.find((i) => i.id === recurringId);
       if (!rec) {
@@ -1676,6 +1851,7 @@
      * @returns {Promise<{ created: Array<Object>, skipped: Array<Object> }>}
      */
     async launchSelectedRecurringToMonth(selectedIds, year, monthIndex) {
+      this._assertPeriodOpen(this.getPeriodKey(year, monthIndex), 'lançar despesas fixas');
       const items = await this.getRecurringBills();
       const targetItems = Array.isArray(selectedIds) && selectedIds.length > 0
         ? items.filter((i) => selectedIds.includes(i.id))
@@ -1726,6 +1902,7 @@
      * @returns {Promise<{ created: Array<Object>, skipped: Array<Object> }>}
      */
     async launchAllRecurringToMonth(year, monthIndex) {
+      this._assertPeriodOpen(this.getPeriodKey(year, monthIndex), 'lançar despesas fixas');
       const items = await this.getRecurringBills();
       const stored = await this.getAll();
       const pad = (n) => String(n).padStart(2, '0');
