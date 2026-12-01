@@ -100,11 +100,13 @@
       }
 
       try {
-        const { data, error } = await this._client
-          .from('profiles')
-          .select('must_change_password')
-          .eq('id', userId)
-          .single();
+        const { data, error } = await this._runQuery((supabase) =>
+          supabase
+            .from('profiles')
+            .select('must_change_password')
+            .eq('id', userId)
+            .single()
+        );
 
         if (error) {
           console.error('[AuthService] Erro ao consultar must_change_password em public.profiles:', error.message);
@@ -168,6 +170,102 @@
       this.isFirstAccessValidation = false;
       this._lastNotifiedUserId = null;
       this._clearCachedProfile();
+    }
+
+    /**
+     * Executa consultas do AuthService usando o interceptor centralizado de JWT expirado
+     * @private
+     */
+    async _runQuery(operationFn) {
+      if (window.SUPABASE_CONFIG && typeof window.SUPABASE_CONFIG.executeWithAuthRetry === 'function') {
+        return window.SUPABASE_CONFIG.executeWithAuthRetry(operationFn);
+      }
+      return operationFn(this._client);
+    }
+
+    /**
+     * Trata sessão expirada de forma centralizada (debounced para evitar alertas duplicados):
+     * limpa sessão local, exibe aviso e redireciona imediatamente para a tela de login.
+     */
+    async handleSessionExpired() {
+      const now = Date.now();
+      const shouldToast = !this._lastSessionExpiredAt || (now - this._lastSessionExpiredAt > 3500);
+      this._lastSessionExpiredAt = now;
+
+      await this.clearLocalSession();
+      if (window.App && typeof window.App._resetSessionState === 'function') {
+        window.App._resetSessionState();
+      }
+      if (window.UIManager) {
+        window.UIManager.closeChangePasswordModal?.(true);
+        window.UIManager.showLoginScreen();
+        if (shouldToast) {
+          window.UIManager.showToast('Sua sessão expirou. Faça login novamente.', 'warning', 5500);
+        }
+      }
+    }
+
+    /**
+     * Verifica se há sessão válida e se o JWT não está expirado; caso esteja expirado,
+     * tenta refreshSession(). Se falhar, executa signOut({ scope: 'local' }) e retorna null.
+     * @returns {Promise<{ session: Object|null, refreshed: boolean, expired: boolean }>}
+     */
+    async ensureValidSession() {
+      if (!this.isLiveConfigured || !this._client) {
+        return { session: null, refreshed: false, expired: false };
+      }
+
+      const hadStoredToken = (() => {
+        try {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) return true;
+          }
+        } catch {}
+        return false;
+      })();
+
+      try {
+        const { data: { session }, error } = await this._withTimeout(
+          this._client.auth.getSession(),
+          8000,
+          'Verificação de sessão'
+        );
+
+        const nowMs = Date.now();
+        const expiresAtMs = session?.expires_at ? Number(session.expires_at) * 1000 : 0;
+        const isExpiredOrNearExpiry = Boolean(session && expiresAtMs > 0 && expiresAtMs <= nowMs + 60000);
+
+        if (!error && session && session.user && !isExpiredOrNearExpiry) {
+          return { session, refreshed: false, expired: false };
+        }
+
+        // Sem sessão ou token expirado: se havia sessão/token salvo, tenta refreshSession()
+        if (session || hadStoredToken || error) {
+          console.warn('[AuthService] Sessão ausente ou token expirado. Tentando refreshSession()...');
+          const refreshResult =
+            window.SUPABASE_CONFIG && typeof window.SUPABASE_CONFIG.refreshSessionSafely === 'function'
+              ? await this._withTimeout(window.SUPABASE_CONFIG.refreshSessionSafely(), 8000, 'Renovação de sessão')
+              : await this._withTimeout(this._client.auth.refreshSession(), 8000, 'Renovação de sessão');
+
+          const refreshedSession = refreshResult?.session || refreshResult?.data?.session || null;
+          const refreshErr = refreshResult?.error || null;
+
+          if (!refreshErr && refreshedSession && refreshedSession.user) {
+            return { session: refreshedSession, refreshed: true, expired: false };
+          }
+
+          // Refresh falhou: limpa sessão local
+          await this.clearLocalSession();
+          return { session: null, refreshed: false, expired: Boolean(hadStoredToken || session) };
+        }
+
+        return { session: null, refreshed: false, expired: false };
+      } catch (err) {
+        console.error('[AuthService] Falha em ensureValidSession():', err);
+        await this.clearLocalSession();
+        return { session: null, refreshed: false, expired: hadStoredToken };
+      }
     }
 
     /**
@@ -336,14 +434,9 @@
 
       this._authSubscription = listenerData?.subscription || null;
 
-      // 3. Verifica sessão existente ao carregar a página (com timeout de 8s e restauração segura)
+      // 3. Verifica sessão existente ao carregar a página (renova token se expirado ou faz signOut local)
       try {
-        const { data: { session }, error } = await this._withTimeout(
-          this._client.auth.getSession(),
-          8000,
-          'Verificação de sessão'
-        );
-        if (error) throw error;
+        const { session, expired } = await this.ensureValidSession();
 
         if (session && session.user) {
           this.currentUser = session.user;
@@ -399,6 +492,9 @@
           this._clearCachedProfile();
           if (typeof onUnauthenticated === 'function') {
             onUnauthenticated();
+          }
+          if (expired && window.UIManager) {
+            window.UIManager.showToast('Sua sessão expirou. Faça login novamente.', 'warning', 5500);
           }
         }
       } catch (err) {
@@ -476,11 +572,13 @@
       const isPrimaryMaster = PRIMARY_MASTER_EMAILS.has(userEmail);
 
       try {
-        const { data, error } = await this._client
-          .from('profiles')
-          .select('*')
-          .eq('id', userId)
-          .maybeSingle();
+        const { data, error } = await this._runQuery((supabase) =>
+          supabase
+            .from('profiles')
+            .select('*')
+            .eq('id', userId)
+            .maybeSingle()
+        );
 
         if (error) {
           console.warn('[AuthService] Aviso ao consultar tabela profiles:', error.message);
@@ -1050,10 +1148,12 @@
         return raw ? JSON.parse(raw) : [];
       }
 
-      const { data, error } = await this._client
-        .from('profiles')
-        .select('*')
-        .order('created_at', { ascending: false });
+      const { data, error } = await this._runQuery((supabase) =>
+        supabase
+          .from('profiles')
+          .select('*')
+          .order('created_at', { ascending: false })
+      );
 
       if (error) {
         console.error('[AuthService] Erro ao listar perfis:', error);

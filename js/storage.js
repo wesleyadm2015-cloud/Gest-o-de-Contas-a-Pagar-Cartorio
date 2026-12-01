@@ -41,6 +41,22 @@
     }
 
     /**
+     * Interceptor centralizado de consultas ao Supabase com auto-refresh de JWT expirado (PGRST301 / 401)
+     * @private
+     * @param {Function} operationFn (supabaseClient) => Promise<{ data, error }>
+     */
+    async _query(operationFn) {
+      if (window.SUPABASE_CONFIG && typeof window.SUPABASE_CONFIG.executeWithAuthRetry === 'function') {
+        return window.SUPABASE_CONFIG.executeWithAuthRetry(operationFn);
+      }
+      const supabase = this._getSupabase();
+      if (!supabase) {
+        return { data: null, error: { message: 'Cliente Supabase indisponível.' } };
+      }
+      return operationFn(supabase);
+    }
+
+    /**
      * Normaliza datas ISO (YYYY-MM-DD) vindas do PostgreSQL
      * @private
      */
@@ -287,7 +303,7 @@
       const triedCamelRemaps = new Set();
 
       for (let attempt = 0; attempt < 12; attempt++) {
-        const result = await execFn(payload);
+        const result = await this._query(() => execFn(payload));
         if (!result.error) {
           return result;
         }
@@ -320,9 +336,9 @@
 
       if (supabase) {
         // Consulta sem .order('due_date') no servidor para não falhar caso a tabela use outro nome de coluna
-        const { data, error } = await supabase
-          .from(this.billsTable)
-          .select('*');
+        const { data, error } = await this._query((client) =>
+          client.from(this.billsTable).select('*')
+        );
 
         if (error) {
           console.error('[StorageService] Erro ao consultar tabela bills no Supabase:', error);
@@ -365,11 +381,13 @@
       const supabase = this._getSupabase();
 
       if (supabase) {
-        const { data, error } = await supabase
-          .from(this.billsTable)
-          .select('*')
-          .eq('id', id)
-          .maybeSingle();
+        const { data, error } = await this._query((client) =>
+          client
+            .from(this.billsTable)
+            .select('*')
+            .eq('id', id)
+            .maybeSingle()
+        );
 
         if (error) {
           console.error('[StorageService] Erro ao buscar conta por ID no Supabase:', error);
@@ -517,10 +535,12 @@
       const supabase = this._getSupabase();
 
       if (supabase) {
-        const { error } = await supabase
-          .from(this.billsTable)
-          .delete()
-          .eq('id', id);
+        const { error } = await this._query((client) =>
+          client
+            .from(this.billsTable)
+            .delete()
+            .eq('id', id)
+        );
 
         if (error) {
           console.error('[StorageService] Erro ao excluir conta no Supabase:', error);
@@ -589,10 +609,12 @@
       const supabase = this._getSupabase();
 
       if (supabase) {
-        const { error } = await supabase
-          .from(this.billsTable)
-          .delete()
-          .not('id', 'is', null);
+        const { error } = await this._query((client) =>
+          client
+            .from(this.billsTable)
+            .delete()
+            .not('id', 'is', null)
+        );
 
         if (error) {
           console.error('[StorageService] Erro ao limpar tabela bills no Supabase:', error);
@@ -614,11 +636,13 @@
       const supabase = this._getSupabase();
       if (!supabase) return { available: false, value: null };
 
-      const { data, error } = await supabase
-        .from(this.settingsTable)
-        .select('value')
-        .eq('key', key)
-        .maybeSingle();
+      const { data, error } = await this._query((client) =>
+        client
+          .from(this.settingsTable)
+          .select('value')
+          .eq('key', key)
+          .maybeSingle()
+      );
 
       if (error) {
         if (this._isMissingTableError(error)) {
@@ -639,16 +663,18 @@
       const supabase = this._getSupabase();
       if (!supabase) return false;
 
-      const { error } = await supabase
-        .from(this.settingsTable)
-        .upsert(
-          {
-            key,
-            value,
-            updated_at: new Date().toISOString()
-          },
-          { onConflict: 'key' }
-        );
+      const { error } = await this._query((client) =>
+        client
+          .from(this.settingsTable)
+          .upsert(
+            {
+              key,
+              value,
+              updated_at: new Date().toISOString()
+            },
+            { onConflict: 'key' }
+          )
+      );
 
       if (error) {
         if (this._isMissingTableError(error)) {
@@ -978,10 +1004,12 @@
       const supabase = this._getSupabase();
 
       if (supabase) {
-        const { data, error } = await supabase
-          .from(this.holidaysTable)
-          .select('*')
-          .order('date', { ascending: true });
+        const { data, error } = await this._query((client) =>
+          client
+            .from(this.holidaysTable)
+            .select('*')
+            .order('date', { ascending: true })
+        );
 
         if (!error) {
           if (Array.isArray(data) && data.length > 0) {
@@ -1069,9 +1097,11 @@
 
       const supabase = this._getSupabase();
       if (supabase) {
-        const { error } = await supabase
-          .from(this.holidaysTable)
-          .upsert([this._mapHolidayToRow(saved)], { onConflict: 'id' });
+        const { error } = await this._query((client) =>
+          client
+            .from(this.holidaysTable)
+            .upsert([this._mapHolidayToRow(saved)], { onConflict: 'id' })
+        );
 
         if (error && !this._isMissingTableError(error)) {
           console.error('[StorageService] Erro ao salvar feriado no Supabase:', error);
@@ -1101,10 +1131,12 @@
     async deleteHoliday(id) {
       const supabase = this._getSupabase();
       if (supabase) {
-        const { error } = await supabase
-          .from(this.holidaysTable)
-          .delete()
-          .eq('id', id);
+        const { error } = await this._query((client) =>
+          client
+            .from(this.holidaysTable)
+            .delete()
+            .eq('id', id)
+        );
 
         if (error && !this._isMissingTableError(error)) {
           console.error('[StorageService] Erro ao remover feriado no Supabase:', error);
@@ -1315,10 +1347,12 @@
       const supabase = this._getSupabase();
 
       if (supabase) {
-        const { data, error } = await supabase
-          .from(this.categoriesTable)
-          .select('*')
-          .order('name', { ascending: true });
+        const { data, error } = await this._query((client) =>
+          client
+            .from(this.categoriesTable)
+            .select('*')
+            .order('name', { ascending: true })
+        );
 
         if (!error) {
           categoriesMap = {};
@@ -1370,11 +1404,13 @@
       let savedCat = this._mapRowToCategory(rowPayload);
 
       if (supabase) {
-        const { data, error } = await supabase
-          .from(this.categoriesTable)
-          .upsert([rowPayload], { onConflict: 'id' })
-          .select()
-          .single();
+        const { data, error } = await this._query((client) =>
+          client
+            .from(this.categoriesTable)
+            .upsert([rowPayload], { onConflict: 'id' })
+            .select()
+            .single()
+        );
 
         if (error) {
           console.error('[StorageService] Erro ao salvar categoria no Supabase:', error);
@@ -1410,10 +1446,12 @@
 
       const supabase = this._getSupabase();
       if (supabase) {
-        const { error } = await supabase
-          .from(this.categoriesTable)
-          .delete()
-          .eq('id', catId);
+        const { error } = await this._query((client) =>
+          client
+            .from(this.categoriesTable)
+            .delete()
+            .eq('id', catId)
+        );
 
         if (error) {
           console.error('[StorageService] Erro ao excluir categoria no Supabase:', error);
@@ -1641,10 +1679,12 @@
       const supabase = this._getSupabase();
 
       if (supabase) {
-        const { data, error } = await supabase
-          .from(this.recurringTable)
-          .select('*')
-          .order('due_day', { ascending: true });
+        const { data, error } = await this._query((client) =>
+          client
+            .from(this.recurringTable)
+            .select('*')
+            .order('due_day', { ascending: true })
+        );
 
         if (!error) {
           if (Array.isArray(data) && data.length > 0) {
@@ -1713,9 +1753,11 @@
 
       const supabase = this._getSupabase();
       if (supabase) {
-        const { error } = await supabase
-          .from(this.recurringTable)
-          .upsert([this._mapRecurringToRow(saved)], { onConflict: 'id' });
+        const { error } = await this._query((client) =>
+          client
+            .from(this.recurringTable)
+            .upsert([this._mapRecurringToRow(saved)], { onConflict: 'id' })
+        );
 
         if (error && !this._isMissingTableError(error)) {
           console.error('[StorageService] Erro ao salvar despesa fixa no Supabase:', error);
@@ -1749,10 +1791,12 @@
     async deleteRecurringBill(id) {
       const supabase = this._getSupabase();
       if (supabase) {
-        const { error } = await supabase
-          .from(this.recurringTable)
-          .delete()
-          .eq('id', id);
+        const { error } = await this._query((client) =>
+          client
+            .from(this.recurringTable)
+            .delete()
+            .eq('id', id)
+        );
 
         if (error && !this._isMissingTableError(error)) {
           console.error('[StorageService] Erro ao remover despesa fixa no Supabase:', error);

@@ -74,6 +74,23 @@
         this.bindEvents();
         this.bindAuthEvents();
 
+        // 0. Antes de carregar dados, verifica sessão atual (e renova token se expirado)
+        const hasAuthUrlToken =
+          (window.location.hash || '').includes('access_token=') ||
+          (window.location.search || '').includes('token_hash=');
+        if (window.AuthService && window.AuthService.isLiveConfigured && !hasAuthUrlToken) {
+          const preCheck = await window.AuthService.ensureValidSession();
+          if (!preCheck.session) {
+            bootCompleted = true;
+            this._resetSessionState();
+            window.UIManager.showLoginScreen();
+            if (preCheck.expired) {
+              window.UIManager.showToast('Sua sessão expirou. Faça login novamente.', 'warning', 5500);
+            }
+            return;
+          }
+        }
+
         // 1. Inicializa o serviço de autenticação com Supabase
         await window.AuthService.init({
           onAuthenticated: async (user, profile) => {

@@ -51,11 +51,10 @@
     if (window.supabase && typeof window.supabase.createClient === 'function') {
       client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
         auth: {
-          flowType: 'implicit',
-          persistSession: true,
           autoRefreshToken: true,
+          persistSession: true,
           detectSessionInUrl: true,
-          storage: window.localStorage
+          flowType: 'implicit'
         }
       });
     } else {
@@ -63,6 +62,111 @@
     }
   } catch (err) {
     console.error('[SupabaseConfig] Erro ao inicializar cliente Supabase:', err);
+  }
+
+  /**
+   * Identifica se o erro retornado pelo Supabase/PostgREST indica JWT expirado ou inválido (PGRST301 / 401)
+   * @param {Object|Error|null} error
+   * @returns {boolean}
+   */
+  function isJwtExpiredError(error) {
+    if (!error) return false;
+    const code = String(error.code || '').toUpperCase();
+    const status = Number(error.status || error.statusCode || 0);
+    const msg = String(error.message || error.error_description || '').toLowerCase();
+    return (
+      code === 'PGRST301' ||
+      status === 401 ||
+      msg.includes('jwt expired') ||
+      msg.includes('invalid jwt') ||
+      msg.includes('pgrst301') ||
+      msg.includes('token has expired')
+    );
+  }
+
+  // Lock compartilhado para evitar múltiplos refreshSession() simultâneos
+  let activeRefreshPromise = null;
+
+  async function refreshSessionSafely() {
+    if (!client || !client.auth) return { session: null, error: new Error('Cliente Supabase indisponível.') };
+    if (activeRefreshPromise) return activeRefreshPromise;
+
+    activeRefreshPromise = (async () => {
+      try {
+        const { data, error } = await client.auth.refreshSession();
+        if (error || !data?.session) {
+          return { session: null, error: error || new Error('Sessão expirada.') };
+        }
+        return { session: data.session, error: null };
+      } catch (err) {
+        return { session: null, error: err };
+      } finally {
+        activeRefreshPromise = null;
+      }
+    })();
+
+    return activeRefreshPromise;
+  }
+
+  /**
+   * Interceptor centralizado para consultas ao Supabase:
+   * - Se retornar JWT expired / PGRST301 / 401, força refreshSession() e repete a operação uma vez.
+   * - Se continuar inválido, encerra a sessão local, avisa o usuário e redireciona para o login.
+   * @param {Function} operationFn async (supabaseClient) => ({ data, error })
+   */
+  async function executeWithAuthRetry(operationFn) {
+    if (!client || typeof operationFn !== 'function') {
+      return { data: null, error: { message: 'Cliente Supabase indisponível.' } };
+    }
+
+    let result;
+    try {
+      result = await operationFn(client);
+    } catch (caughtErr) {
+      result = { data: null, error: caughtErr };
+    }
+
+    if (!result || !result.error || !isJwtExpiredError(result.error)) {
+      return result;
+    }
+
+    console.warn('[SupabaseConfig] JWT expirado/inválido detectado. Tentando refreshSession()...');
+    const { session, error: refreshErr } = await refreshSessionSafely();
+
+    if (!refreshErr && session) {
+      try {
+        result = await operationFn(client);
+      } catch (retryErr) {
+        result = { data: null, error: retryErr };
+      }
+
+      if (!result || !result.error || !isJwtExpiredError(result.error)) {
+        return result;
+      }
+    }
+
+    // Refresh falhou ou o token continuou inválido: encerra sessão local e exibe login
+    if (window.AuthService && typeof window.AuthService.handleSessionExpired === 'function') {
+      await window.AuthService.handleSessionExpired();
+    } else {
+      try {
+        await client.auth.signOut({ scope: 'local' });
+      } catch {}
+      if (window.UIManager) {
+        window.UIManager.showToast('Sua sessão expirou. Faça login novamente.', 'warning', 5500);
+        window.UIManager.showLoginScreen();
+      }
+    }
+
+    return {
+      data: null,
+      error: {
+        message: 'Sua sessão expirou. Faça login novamente.',
+        code: 'PGRST301',
+        status: 401,
+        sessionExpired: true
+      }
+    };
   }
 
   /**
@@ -94,6 +198,9 @@
     getClient: () => client,
     getRedirectUrl: getRedirectUrl,
     createEphemeralClient: createEphemeralClient,
+    isJwtExpiredError: isJwtExpiredError,
+    refreshSessionSafely: refreshSessionSafely,
+    executeWithAuthRetry: executeWithAuthRetry,
     saveCustomKeys: (url, key) => {
       if (url) localStorage.setItem('contadiaria_supabase_url', url.trim());
       if (key) localStorage.setItem('contadiaria_supabase_anon_key', key.trim());
