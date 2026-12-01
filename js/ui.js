@@ -2573,7 +2573,7 @@
           : 'Nenhum usuário cadastrado no sistema.';
         tbody.innerHTML = `
           <tr>
-            <td colspan="5" class="py-8 text-center text-slate-400">
+            <td colspan="6" class="py-8 text-center text-slate-400">
               <div class="flex flex-col items-center justify-center gap-2">
                 <i data-lucide="users" class="w-8 h-8 text-slate-300"></i>
                 <p class="text-xs">${emptyText}</p>
@@ -2618,9 +2618,11 @@
                     <span>${userName}</span>
                     ${isSelf ? '<span class="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">Você</span>' : ''}
                   </div>
-                  <div class="text-[11px] text-slate-400 font-medium">${userEmail}</div>
                 </div>
               </div>
+            </td>
+            <td class="py-2.5 px-3 whitespace-nowrap text-xs text-slate-500 dark:text-slate-400 font-medium">
+              ${userEmail}
             </td>
             <td class="py-2.5 px-3 whitespace-nowrap">
               <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${
