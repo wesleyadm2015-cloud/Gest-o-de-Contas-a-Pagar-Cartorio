@@ -922,20 +922,18 @@
                   ${format(m.pending)}
                 </td>
                 <td class="py-2 px-3 text-center whitespace-nowrap">
-                  ${
-                    isClosed
-                      ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800">
-                           <i data-lucide="lock" class="w-3 h-3"></i>
-                           <span>Fechado</span>
-                         </span>`
-                      : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800">
-                           <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                           <span>Aberto</span>
-                         </span>`
-                  }
-                </td>
-                <td class="py-2 px-3 text-center whitespace-nowrap">
-                  <div class="inline-flex items-center justify-center gap-1.5">
+                  <div class="inline-flex items-center justify-center gap-2">
+                    ${
+                      isClosed
+                        ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800">
+                             <i data-lucide="lock" class="w-3 h-3"></i>
+                             <span>Fechado</span>
+                           </span>`
+                        : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800">
+                             <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                             <span>Aberto</span>
+                           </span>`
+                    }
                     <button
                       type="button"
                       class="btn-toggle-period-lock inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border shadow-2xs transition-all active:scale-95 cursor-pointer ${
@@ -952,18 +950,20 @@
                       <i data-lucide="${isClosed ? 'unlock' : 'lock'}" class="w-3.5 h-3.5"></i>
                       <span>${isClosed ? 'Reabrir Período' : 'Fechar Período'}</span>
                     </button>
-                    <button
-                      type="button"
-                      class="btn-extract-month-statement inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-2xs transition-all active:scale-95 cursor-pointer"
-                      data-year="${targetYear}"
-                      data-month="${m.monthIndex}"
-                      data-month-label="${fullMonthLabel}"
-                      title="Extrair relatório completo das despesas de ${fullMonthLabel}"
-                    >
-                      <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
-                      <span>Extrair Relatório</span>
-                    </button>
                   </div>
+                </td>
+                <td class="py-2 px-3 text-center whitespace-nowrap">
+                  <button
+                    type="button"
+                    class="btn-extract-month-statement inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-2xs transition-all active:scale-95 cursor-pointer"
+                    data-year="${targetYear}"
+                    data-month="${m.monthIndex}"
+                    data-month-label="${fullMonthLabel}"
+                    title="Extrair relatório completo das despesas de ${fullMonthLabel}"
+                  >
+                    <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                    <span>Extrair Relatório</span>
+                  </button>
                 </td>
               </tr>
             `;
