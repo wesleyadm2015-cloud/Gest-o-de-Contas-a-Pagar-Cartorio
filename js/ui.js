@@ -2746,17 +2746,6 @@
                     : ''
                 }
 
-                <!-- Botão Reenviar Convite / E-mail de Senha -->
-                <button
-                  type="button"
-                  class="btn-resend-user-invite p-1.5 rounded-lg border border-sky-200 text-sky-700 hover:bg-sky-50 dark:border-sky-900/60 dark:text-sky-300 text-xs font-semibold transition-all cursor-pointer"
-                  data-user-email="${userEmail}"
-                  data-user-name="${userName}"
-                  title="Reenviar e-mail para criar/redefinir senha"
-                >
-                  <i data-lucide="mail" class="w-3.5 h-3.5"></i>
-                </button>
-
                 <!-- Botão Editar Dados -->
                 <button
                   type="button"
