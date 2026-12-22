@@ -189,7 +189,7 @@
           const rubricaId = String(b.portalRubrica).trim();
           const rubricaMeta = rubricas.find((r) => r.id === rubricaId) || {
             id: rubricaId,
-            group: 'custeio',
+            group: 'outras',
             label: `${rubricaId} - Rubrica TJSP`
           };
           const groupMeta = groupsMeta[rubricaMeta.group] || {
@@ -278,7 +278,7 @@
           map[rId] = {
             rubricaId: rId,
             rubricaLabel: b.portalRubricaLabel || `${rId} - Rubrica TJSP`,
-            groupId: b.portalGroupId || 'custeio',
+            groupId: b.portalGroupId || 'outras',
             groupLabel: b.portalGroupLabel || 'Despesas da Serventia',
             groupShortLabel: b.portalGroupShortLabel || 'Geral',
             groupBadgeClass: b.portalGroupBadgeClass || 'bg-slate-100 text-slate-700 border-slate-200',
@@ -412,7 +412,7 @@
           map[rId] = {
             rubricaId: rId,
             rubricaLabel: b.portalRubricaLabel || `${rId} - Rubrica TJSP`,
-            groupId: b.portalGroupId || 'custeio',
+            groupId: b.portalGroupId || 'outras',
             groupShortLabel: b.portalGroupShortLabel || 'Geral',
             groupBadgeClass: b.portalGroupBadgeClass || 'bg-slate-100 text-slate-700 border-slate-200',
             months: Array(12).fill(0),
@@ -499,7 +499,7 @@
           if (status !== 'todos' && (item.portalStatus || 'pendente') !== status) return false;
 
           const rubricaMeta = rubricas.find((r) => r.id === item.rubricaId) || null;
-          const itemGroup = rubricaMeta ? rubricaMeta.group : (item.group || 'custeio');
+          const itemGroup = rubricaMeta ? rubricaMeta.group : (item.group || 'outras');
           if (group !== 'todos' && itemGroup !== group) return false;
 
           if (search) {

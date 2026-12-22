@@ -246,81 +246,75 @@
     },
 
     // =========================================================================
-    // PORTAL DO EXTRAJUDICIAL — TJSP (PLANO DE CONTAS CGJ-SP / COMUNICADO CG 43/2023)
+    // PORTAL DO EXTRAJUDICIAL — TJSP (PLANO DE CONTAS OFICIAL DO PORTAL TJSP)
     // Referências: NSCGJ Cap. XIII, Provimento CNJ nº 149/2023 e Comunicado CG nº 43/2023
     // =========================================================================
     PORTAL_TJSP_GROUPS: {
-      pessoal: {
-        id: 'pessoal',
+      trabalhistas: {
+        id: 'trabalhistas',
         code: '1',
-        label: '1. Pessoal e Encargos Sociais',
-        shortLabel: 'Pessoal',
+        label: '1. Despesas Trabalhistas',
+        shortLabel: 'Trabalhistas',
         badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800'
       },
-      custeio: {
-        id: 'custeio',
+      outras: {
+        id: 'outras',
         code: '2',
-        label: '2. Custeio, Manutenção e Funcionamento',
-        shortLabel: 'Custeio',
+        label: '2. Outras Despesas',
+        shortLabel: 'Outras Despesas',
         badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
-      },
-      tecnologia: {
-        id: 'tecnologia',
-        code: '3',
-        label: '3. Tecnologia, Informática e Acervo',
-        shortLabel: 'TI & Acervo',
-        badgeClass: 'bg-sky-100 text-sky-800 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800'
-      },
-      tributos: {
-        id: 'tributos',
-        code: '4',
-        label: '4. Tributos, Taxas e Encargos Financeiros',
-        shortLabel: 'Tributos',
-        badgeClass: 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
-      },
-      investimentos: {
-        id: 'investimentos',
-        code: '5',
-        label: '5. Investimentos, Móveis e Benfeitorias',
-        shortLabel: 'Investimentos',
-        badgeClass: 'bg-purple-100 text-purple-800 border-purple-200 dark:bg-purple-950/60 dark:text-purple-300 dark:border-purple-800'
       }
     },
 
     PORTAL_TJSP_RUBRICAS: [
-      // Grupo 1 - Pessoal e Encargos Sociais
-      { id: '1.01', group: 'pessoal', label: '1.01 - Salários e Remunerações de Prepostos/Escreventes' },
-      { id: '1.02', group: 'pessoal', label: '1.02 - Encargos Sociais (INSS / FGTS / PIS s/ Folha)' },
-      { id: '1.03', group: 'pessoal', label: '1.03 - Benefícios (Vale-Transporte, Vale-Refeição/Alimentação)' },
-      { id: '1.04', group: 'pessoal', label: '1.04 - Assistência Médica, Odontológica e Seguro de Vida' },
-      { id: '1.05', group: 'pessoal', label: '1.05 - Férias, 13º Salário e Verbas Rescisórias' },
-      { id: '1.06', group: 'pessoal', label: '1.06 - Treinamentos, Cursos e Capacitação de Equipe' },
-      // Grupo 2 - Custeio, Manutenção e Funcionamento
-      { id: '2.01', group: 'custeio', label: '2.01 - Aluguel de Imóvel (Sede/Arquivo) e Condomínio' },
-      { id: '2.02', group: 'custeio', label: '2.02 - Energia Elétrica' },
-      { id: '2.03', group: 'custeio', label: '2.03 - Água e Esgoto' },
-      { id: '2.04', group: 'custeio', label: '2.04 - Telefonia e Internet' },
-      { id: '2.05', group: 'custeio', label: '2.05 - Material de Expediente, Papelaria e Insumos' },
-      { id: '2.06', group: 'custeio', label: '2.06 - Serviços Terceirizados (Limpeza, Segurança e Vigilância)' },
-      { id: '2.07', group: 'custeio', label: '2.07 - Assessoria Contábil, Jurídica e Auditoria' },
-      { id: '2.08', group: 'custeio', label: '2.08 - Conservação, Reparos e Manutenção Predial' },
-      { id: '2.09', group: 'custeio', label: '2.09 - Correios, Malotes, Transportes e Deslocamentos' },
-      { id: '2.10', group: 'custeio', label: '2.10 - Seguros Prediais e Responsabilidade Civil' },
-      // Grupo 3 - Tecnologia da Informação, Equipamentos e Acervo
-      { id: '3.01', group: 'tecnologia', label: '3.01 - Sistemas Cartorários, Softwares e Licenças' },
-      { id: '3.02', group: 'tecnologia', label: '3.02 - Suporte Técnico de TI, Hospedagem, Backup e Nuvem' },
-      { id: '3.03', group: 'tecnologia', label: '3.03 - Certificação Digital (e-CPF / e-CNPJ / ICP-Brasil)' },
-      { id: '3.04', group: 'tecnologia', label: '3.04 - Locação e Manutenção de Equipamentos de TI/Impressoras' },
-      { id: '3.05', group: 'tecnologia', label: '3.05 - Formação, Encadernação, Digitalização e Segurança do Acervo' },
-      // Grupo 4 - Tributos, Taxas e Encargos Financeiros
-      { id: '4.01', group: 'tributos', label: '4.01 - ISS (Imposto Sobre Serviços)' },
-      { id: '4.02', group: 'tributos', label: '4.02 - IPTU e Taxas Municipais/Estaduais da Serventia' },
-      { id: '4.03', group: 'tributos', label: '4.03 - Tarifas Bancárias e Custos de Boletos/PIX' },
-      { id: '4.04', group: 'tributos', label: '4.04 - Contribuições de Classe (ANOREG, ARISP, CNB, ONR)' },
-      // Grupo 5 - Investimentos, Móveis e Benfeitorias
-      { id: '5.01', group: 'investimentos', label: '5.01 - Aquisição de Móveis, Utensílios e Equipamentos de Escritório' },
-      { id: '5.02', group: 'investimentos', label: '5.02 - Aquisição de Equipamentos de Informática e Infraestrutura' },
-      { id: '5.03', group: 'investimentos', label: '5.03 - Obras, Reformas e Adaptações das Instalações' }
+      // Grupo 1 - Despesas Trabalhistas (1.01 a 1.17)
+      { id: '1.01', group: 'trabalhistas', label: '1.01 - Salários' },
+      { id: '1.02', group: 'trabalhistas', label: '1.02 - 13º Salário' },
+      { id: '1.03', group: 'trabalhistas', label: '1.03 - Férias' },
+      { id: '1.04', group: 'trabalhistas', label: '1.04 - FGTS' },
+      { id: '1.05', group: 'trabalhistas', label: '1.05 - IAMSPE' },
+      { id: '1.06', group: 'trabalhistas', label: '1.06 - INSS' },
+      { id: '1.07', group: 'trabalhistas', label: '1.07 - Cart. Prev. Serv.' },
+      { id: '1.08', group: 'trabalhistas', label: '1.08 - Imposto de Renda Retido na Fonte' },
+      { id: '1.09', group: 'trabalhistas', label: '1.09 - Vale Transporte' },
+      { id: '1.10', group: 'trabalhistas', label: '1.10 - Vale Refeição/Alimentação' },
+      { id: '1.11', group: 'trabalhistas', label: '1.11 - Convênio Médico/Odontológico' },
+      { id: '1.12', group: 'trabalhistas', label: '1.12 - Seguros de Vida e Previdência' },
+      { id: '1.13', group: 'trabalhistas', label: '1.13 - Uniformes' },
+      { id: '1.14', group: 'trabalhistas', label: '1.14 - Aperfeiçoamento Educacional' },
+      { id: '1.15', group: 'trabalhistas', label: '1.15 - Medicina do Trabalho e Saúde Ocupacional' },
+      { id: '1.16', group: 'trabalhistas', label: '1.16 - Estágio/Aprendiz' },
+      { id: '1.17', group: 'trabalhistas', label: '1.17 - Verbas Rescisórias, FGTS e Indenizações' },
+      // Grupo 2 - Outras Despesas (2.01 a 2.29)
+      { id: '2.01', group: 'outras', label: '2.01 - Aluguel do Imóvel' },
+      { id: '2.02', group: 'outras', label: '2.02 - Condomínio, IPTU, Taxas, Seguro Bem Móvel/Imóvel' },
+      { id: '2.03', group: 'outras', label: '2.03 - Água, Energia, Gás, Telefone e Internet' },
+      { id: '2.04', group: 'outras', label: '2.04 - Material de Consumo e Limpeza' },
+      { id: '2.05', group: 'outras', label: '2.05 - Material Escritório e Suprimentos de Informática' },
+      { id: '2.06', group: 'outras', label: '2.06 - Livros e Periódicos Técnicos' },
+      { id: '2.07', group: 'outras', label: '2.07 - Aquisição Mobiliário, Computadores e Equipamentos' },
+      { id: '2.08', group: 'outras', label: '2.08 - Locação de Bens Móveis, Mobiliário e Computadores' },
+      { id: '2.09', group: 'outras', label: '2.09 - Assessoria Jurídica e Contábil e Consultorias' },
+      { id: '2.10', group: 'outras', label: '2.10 - Custas e Despesas processuais' },
+      { id: '2.11', group: 'outras', label: '2.11 - Serviços informática, Softwares e Tec. Informação' },
+      { id: '2.12', group: 'outras', label: '2.12 - Conservação e Reforma do Imóvel' },
+      { id: '2.13', group: 'outras', label: '2.13 - Conservação de Manutenção de Bens Móveis' },
+      { id: '2.14', group: 'outras', label: '2.14 - Serviços Terceirizados (Segurança, Limpeza, Etc.)' },
+      { id: '2.15', group: 'outras', label: '2.15 - Material Gráfico, Selos e Impressos' },
+      { id: '2.16', group: 'outras', label: '2.16 - Postagem, Intimação e Publicação de Edital' },
+      { id: '2.17', group: 'outras', label: '2.17 - Despesas locomoção para atender obrigações legais' },
+      { id: '2.18', group: 'outras', label: '2.18 - Pagamentos a Entidades de Classe' },
+      { id: '2.19', group: 'outras', label: '2.19 - Despesas de Custeio de Distribuição (Protesto)' },
+      { id: '2.20', group: 'outras', label: '2.20 - Despesas de Custeio de Distribuição (RTDCPJ)' },
+      { id: '2.21', group: 'outras', label: '2.21 - Congressos/Cursos - Aperf. Profiss. do Responsável' },
+      { id: '2.22', group: 'outras', label: '2.22 - ISS (Valor desembolsado pelo Responsável)' },
+      { id: '2.23', group: 'outras', label: '2.23 - Seguro de Responsabilidade Civil' },
+      { id: '2.24', group: 'outras', label: '2.24 - Tarifas Bancárias' },
+      { id: '2.25', group: 'outras', label: '2.25 - Repasse aos Juízes de Casamento (Diligência)' },
+      { id: '2.26', group: 'outras', label: '2.26 - Repasse ao Ex-Titular ou Espólio (Protestos)' },
+      { id: '2.27', group: 'outras', label: '2.27 - Repasse ao Ex-Titular ou Espólio (Atos Gratuitos)' },
+      { id: '2.28', group: 'outras', label: '2.28 - Repasse ao FEDTJ (Protestos)' },
+      { id: '2.29', group: 'outras', label: '2.29 - Repasse ao FEDTJ (Atos Gratuitos)' }
     ],
 
     PORTAL_TJSP_STATUSES: {
@@ -346,33 +340,52 @@
 
     suggestPortalRubrica(description = '', category = '') {
       const text = `${description} ${category}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      if (/(13|decimo)/.test(text)) return '1.02';
+      if (/(ferias)/.test(text)) return '1.03';
+      if (/(rescis|indeniz)/.test(text)) return '1.17';
+      if (/(fgts)/.test(text)) return '1.04';
+      if (/(iamspe)/.test(text)) return '1.05';
+      if (/(inss|gps)/.test(text)) return '1.06';
+      if (/(prev\.?\s*serv|cart\.?\s*prev)/.test(text)) return '1.07';
+      if (/(irrf|imposto de renda|darf)/.test(text)) return '1.08';
+      if (/(vale.?transporte|\bvt\b)/.test(text)) return '1.09';
+      if (/(vale.?refeicao|vale.?alimentacao|\bvr\b|\bva\b|ticket|sodexo|alelo)/.test(text)) return '1.10';
+      if (/(unimed|amil|sulamerica|bradesco saude|plano de saude|convenio|odonto|medico)/.test(text)) return '1.11';
+      if (/(seguro de vida|previdencia)/.test(text)) return '1.12';
+      if (/(uniforme)/.test(text)) return '1.13';
+      if (/(aperfeicoamento educacional|educacional)/.test(text)) return '1.14';
+      if (/(medicina do trabalho|saude ocupacional|pcmso|ppra|aso)/.test(text)) return '1.15';
+      if (/(estagi|aprendiz|ciee)/.test(text)) return '1.16';
       if (/(salario|folha|holerite|escrevente|preposto|adiantamento)/.test(text)) return '1.01';
-      if (/(inss|fgts|gps|darf|pis|encargo)/.test(text)) return '1.02';
-      if (/(vale.?transporte|vale.?refeicao|vale.?alimentacao|vr|va|vt|beneficio|ticket|sodexo|alelo)/.test(text)) return '1.03';
-      if (/(unimed|amil|sulamerica|bradesco saude|plano de saude|odonto|medico|seguro de vida)/.test(text)) return '1.04';
-      if (/(ferias|13|decimo|rescisao|trabalhista)/.test(text)) return '1.05';
-      if (/(curso|treinamento|palestra|congresso|capacitacao)/.test(text)) return '1.06';
-      if (/(aluguel|condominio|locacao imovel)/.test(text)) return '2.01';
-      if (/(energia|luz|edp|cpfl|enel|eletric)/.test(text)) return '2.02';
-      if (/(agua|esgoto|sabesp|saneamento)/.test(text)) return '2.03';
-      if (/(internet|fibra|telefon|vivo|claro|tim|oi|banda larga)/.test(text)) return '2.04';
-      if (/(papel|papelaria|toner|cartucho|escritorio|gimba|kalunga|suprimento|material|copa|cafe)/.test(text)) return '2.05';
-      if (/(limpeza|seguranca|vigilancia|alarme|monitoramento|portaria|terceiriz)/.test(text)) return '2.06';
-      if (/(contabil|contador|advogad|juridic|auditoria|consultoria|assessoria)/.test(text)) return '2.07';
-      if (/(manutencao|reparo|ar.?condicionado|eletricista|encanador|predial|dedetiz)/.test(text)) return '2.08';
-      if (/(correio|sedex|motoboy|malote|transporte|frete|uber|estacionamento)/.test(text)) return '2.09';
-      if (/(seguro)/.test(text)) return '2.10';
-      if (/(sistema|software|licenca|siscart|sky|microsoft|adobe|assinatura|cartorio)/.test(text)) return '3.01';
-      if (/(ti|informatica|suporte|nuvem|cloud|backup|servidor|hospedagem|heros)/.test(text)) return '3.02';
-      if (/(certificado|certificacao|token|e-cpf|e-cnpj|icp)/.test(text)) return '3.03';
-      if (/(impressora|computador|notebook|locacao equip|outsourcing)/.test(text)) return '3.04';
-      if (/(acervo|encadernacao|digitalizacao|microfilmagem|livro)/.test(text)) return '3.05';
-      if (/(iss|issqn)/.test(text)) return '4.01';
-      if (/(iptu|taxa|alvara|tributo|prefeitura)/.test(text)) return '4.02';
-      if (/(tarifa|banco|bancari|boleto|ted|doc|pix|manutencao conta)/.test(text)) return '4.03';
-      if (/(anoreg|arisp|cnb|onr|sind|associacao|entidade)/.test(text)) return '4.04';
-      if (/(movel|moveis|cadeira|mesa|armario|eletrodomestico)/.test(text)) return '5.01';
-      if (/(obra|reforma|pintura|adaptacao|construcao)/.test(text)) return '5.03';
+      if (/(aluguel)/.test(text)) return '2.01';
+      if (/(condominio|iptu|taxa|alvara|seguro predial|seguro imovel)/.test(text)) return '2.02';
+      if (/(agua|esgoto|sabesp|energia|luz|edp|cpfl|enel|eletric|gas|telefon|internet|fibra|vivo|claro|tim)/.test(text)) return '2.03';
+      if (/(consumo|limpeza|copa|cafe|higiene)/.test(text)) return '2.04';
+      if (/(papel|papelaria|toner|cartucho|escritorio|gimba|kalunga|suprimento)/.test(text)) return '2.05';
+      if (/(livro|periodico|revista|doutrina)/.test(text)) return '2.06';
+      if (/(aquisicao|mobiliario|movel|moveis|cadeira|mesa|notebook|computador|equipamento)/.test(text)) return '2.07';
+      if (/(locacao|outsourcing|impressora)/.test(text)) return '2.08';
+      if (/(contabil|contador|advogad|juridic|consultoria|assessoria|auditoria)/.test(text)) return '2.09';
+      if (/(custa|processual|processuais)/.test(text)) return '2.10';
+      if (/(sistema|software|licenca|siscart|microsoft|adobe|ti|informatica|suporte|nuvem|cloud|backup|heros)/.test(text)) return '2.11';
+      if (/(reforma|obra|pintura|predial|conservacao.*imovel)/.test(text)) return '2.12';
+      if (/(manutencao.*movel|manutencao.*equip|reparo|ar.?condicionado)/.test(text)) return '2.13';
+      if (/(terceiriz|seguranca|vigilancia|alarme|monitoramento|portaria)/.test(text)) return '2.14';
+      if (/(grafico|selo|impresso|encadernacao|carimbo)/.test(text)) return '2.15';
+      if (/(correio|sedex|postagem|intimacao|edital|publicacao)/.test(text)) return '2.16';
+      if (/(locomocao|motoboy|transporte|uber|estacionamento|combustivel)/.test(text)) return '2.17';
+      if (/(anoreg|arisp|cnb|onr|entidade|classe|sindicato|associacao)/.test(text)) return '2.18';
+      if (/(distribuicao.*protesto|custeio.*protesto)/.test(text)) return '2.19';
+      if (/(rtdcpj|rtd)/.test(text)) return '2.20';
+      if (/(congresso|curso|palestra|treinamento)/.test(text)) return '2.21';
+      if (/(iss|issqn)/.test(text)) return '2.22';
+      if (/(responsabilidade civil|seguro)/.test(text)) return '2.23';
+      if (/(tarifa|banco|bancari|boleto|ted|doc|pix)/.test(text)) return '2.24';
+      if (/(juiz.*casamento|diligencia)/.test(text)) return '2.25';
+      if (/(ex.?titular|espolio).*(protesto)/.test(text)) return '2.26';
+      if (/(ex.?titular|espolio)/.test(text)) return '2.27';
+      if (/(fedtj).*(protesto)/.test(text)) return '2.28';
+      if (/(fedtj)/.test(text)) return '2.29';
       return '2.05';
     },
 
