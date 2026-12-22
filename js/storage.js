@@ -27,6 +27,8 @@
       this.fixedExpensesTable = 'fixed_expenses';
       this.recurringTable = 'fixed_expenses';
       this.closedPeriodsTable = 'closed_periods';
+      this.portalEntriesTable = 'portal_extrajudicial_entries';
+      this.portalChecklistsTable = 'portal_extrajudicial_checklists';
       this.settingsTable = 'app_settings';
       this._closedPeriodsCache = {};
       this._fixedExpensesCache = [];
@@ -653,6 +655,7 @@
         }
 
         const savedBill = await this._applyMissingColumnsFallback(this._mapRowToBill(data), data, billData);
+        await this._syncBillToPortalTable(savedBill);
         const cached = this._getStoredBills();
         const idx = cached.findIndex((b) => String(b.id) === String(savedBill.id));
         if (idx !== -1) cached[idx] = savedBill;
@@ -710,6 +713,7 @@
         }
 
         const savedBill = await this._applyMissingColumnsFallback(this._mapRowToBill(data), data, updates);
+        await this._syncBillToPortalTable(savedBill);
         const cached = this._getStoredBills();
         const idx = cached.findIndex((b) => String(b.id) === String(savedBill.id));
         if (idx !== -1) cached[idx] = savedBill;
@@ -765,6 +769,7 @@
           throw new Error(error.message || 'Erro ao excluir despesa no Supabase.');
         }
 
+        await this._deleteBillFromPortalTable(id);
         const remaining = this._getStoredBills().filter((b) => String(b.id) !== String(id));
         this._syncLocalCache(remaining);
         return true;
@@ -2346,6 +2351,91 @@
       return { action: 'upserted', entry: savedEntry, all: list };
     }
 
+    /**
+     * Sincroniza automaticamente a conta criada/editada na tabela dedicada `public.portal_extrajudicial_entries`
+     * - Com rubrica selecionada: faz upsert por `bill_id`
+     * - Sem rubrica selecionada: remove o registro correspondente em `portal_extrajudicial_entries`
+     * @private
+     */
+    async _syncBillToPortalTable(bill) {
+      const supabase = this._getSupabase();
+      if (!supabase || !bill || !bill.id) return;
+
+      const rubricaId = String(bill.portalRubrica || '').trim();
+      try {
+        if (!rubricaId) {
+          const { error } = await this._query((client) =>
+            client.from(this.portalEntriesTable).delete().eq('bill_id', bill.id)
+          );
+          if (error && !this._isMissingTableError(error)) {
+            console.warn('[StorageService] Aviso ao remover vínculo do Portal Extrajudicial:', error.message);
+          }
+          return;
+        }
+
+        const rubricas = window.AppConfig.PORTAL_TJSP_RUBRICAS || [];
+        const rMeta = rubricas.find((r) => r.id === rubricaId);
+        const groupId = rMeta?.group || (rubricaId.startsWith('1.') ? 'trabalhistas' : 'outras');
+        const rubricaLabel = rMeta?.label || `${rubricaId} - Conta Portal TJSP`;
+        const dueDate = this._normalizeDateValue(bill.dueDate);
+        const paymentDate = bill.status === 'pago' ? this._normalizeDateValue(bill.paymentDate) : null;
+        const competence = this.getPeriodKey(dueDate) || this.getPeriodKey(new Date());
+        const userId = window.AuthService?.getCurrentUser?.()?.id || null;
+
+        const payload = {
+          bill_id: bill.id,
+          competence,
+          rubrica_id: rubricaId,
+          rubrica_label: rubricaLabel,
+          group_id: groupId,
+          description: String(bill.description || '').trim(),
+          location: bill.location === 'CG' ? 'LD' : (bill.location || 'LD'),
+          amount: Number(bill.amount) || 0,
+          due_date: dueDate,
+          payment_date: paymentDate,
+          status: bill.status || 'pendente',
+          invoice_number: String(bill.invoiceNumber || '').trim(),
+          document_number: String(bill.documentNumber || '').trim(),
+          notes: String(bill.notes || '').trim(),
+          updated_by: userId,
+          updated_at: new Date().toISOString()
+        };
+
+        const { error } = await this._query((client) =>
+          client
+            .from(this.portalEntriesTable)
+            .upsert(payload, { onConflict: 'bill_id' })
+            .select()
+            .single()
+        );
+
+        if (error && !this._isMissingTableError(error)) {
+          console.warn('[StorageService] Aviso ao sincronizar portal_extrajudicial_entries:', error.message);
+        }
+      } catch (err) {
+        console.warn('[StorageService] Aviso ao sincronizar portal_extrajudicial_entries:', err?.message || err);
+      }
+    }
+
+    /**
+     * Remove o lançamento correspondente da tabela dedicada `public.portal_extrajudicial_entries` ao excluir a conta
+     * @private
+     */
+    async _deleteBillFromPortalTable(billId) {
+      const supabase = this._getSupabase();
+      if (!supabase || !billId) return;
+      try {
+        const { error } = await this._query((client) =>
+          client.from(this.portalEntriesTable).delete().eq('bill_id', billId)
+        );
+        if (error && !this._isMissingTableError(error)) {
+          console.warn('[StorageService] Aviso ao excluir de portal_extrajudicial_entries:', error.message);
+        }
+      } catch (err) {
+        console.warn('[StorageService] Aviso ao excluir de portal_extrajudicial_entries:', err?.message || err);
+      }
+    }
+
     _readLocalPortalMeta() {
       if (this._portalMetaCache && typeof this._portalMetaCache === 'object') {
         return this._portalMetaCache;
@@ -2360,35 +2450,119 @@
       return this._portalMetaCache;
     }
 
+    _mapChecklistRowToMeta(row) {
+      if (!row || !row.period_key) return null;
+      return {
+        chkLivroDiario: Boolean(row.chk_livro_diario),
+        chkComprovantes: Boolean(row.chk_comprovantes),
+        chkRubricas: Boolean(row.chk_rubricas),
+        chkTransmitido: Boolean(row.chk_transmitido),
+        protocolNumber: String(row.protocol_number || '').trim(),
+        sentDate: this._normalizeDateValue(row.sent_date) || '',
+        updatedAt: row.updated_at || new Date().toISOString()
+      };
+    }
+
     async getPortalMeta() {
       const localFallback = this._readLocalPortalMeta();
-      const remote = await this._getRemoteSetting('portal_extrajudicial_meta');
+      const supabase = this._getSupabase();
 
-      if (remote.available) {
-        if (remote.value && typeof remote.value === 'object') {
-          this._portalMetaCache = remote.value;
+      if (supabase) {
+        const { data, error } = await this._query((client) =>
+          client.from(this.portalChecklistsTable).select('*').order('period_key', { ascending: false })
+        );
+
+        if (!error && Array.isArray(data)) {
+          const map = {};
+          data.forEach((row) => {
+            const mapped = this._mapChecklistRowToMeta(row);
+            if (mapped) map[row.period_key] = mapped;
+          });
+          this._portalMetaCache = map;
           try {
-            localStorage.setItem(this.portalMetaKey, JSON.stringify(remote.value));
+            localStorage.setItem(this.portalMetaKey, JSON.stringify(map));
           } catch {}
-          return remote.value;
+          return map;
         }
+
+        if (error && !this._isMissingTableError(error)) {
+          console.warn('[StorageService] Aviso ao ler portal_extrajudicial_checklists:', error.message);
+        }
+      }
+
+      // Fallback legado em app_settings caso a tabela dedicada ainda não tenha sido criada no Supabase
+      const remote = await this._getRemoteSetting('portal_extrajudicial_meta');
+      if (remote.available && remote.value && typeof remote.value === 'object') {
+        this._portalMetaCache = remote.value;
+        try {
+          localStorage.setItem(this.portalMetaKey, JSON.stringify(remote.value));
+        } catch {}
+        return remote.value;
       }
       return localFallback;
     }
 
     async savePortalPeriodMeta(periodKey, periodMeta) {
-      const allMeta = { ...(await this.getPortalMeta()) };
-      allMeta[periodKey] = {
-        ...(allMeta[periodKey] || {}),
-        ...periodMeta,
-        updatedAt: new Date().toISOString()
+      const parts = String(periodKey || '').split('-');
+      const year = parseInt(parts[0], 10) || new Date().getFullYear();
+      const month = parseInt(parts[1], 10) || (new Date().getMonth() + 1);
+      const userId = window.AuthService?.getCurrentUser?.()?.id || null;
+      const nowISO = new Date().toISOString();
+
+      const normalized = {
+        chkLivroDiario: Boolean(periodMeta?.chkLivroDiario),
+        chkComprovantes: Boolean(periodMeta?.chkComprovantes),
+        chkRubricas: Boolean(periodMeta?.chkRubricas),
+        chkTransmitido: Boolean(periodMeta?.chkTransmitido),
+        protocolNumber: String(periodMeta?.protocolNumber || '').trim(),
+        sentDate: this._normalizeDateValue(periodMeta?.sentDate) || '',
+        updatedAt: nowISO
       };
+
+      const supabase = this._getSupabase();
+      let savedToDedicatedTable = false;
+
+      if (supabase) {
+        const rowPayload = {
+          period_key: periodKey,
+          year,
+          month,
+          chk_livro_diario: normalized.chkLivroDiario,
+          chk_comprovantes: normalized.chkComprovantes,
+          chk_rubricas: normalized.chkRubricas,
+          chk_transmitido: normalized.chkTransmitido,
+          protocol_number: normalized.protocolNumber,
+          sent_date: normalized.sentDate || null,
+          updated_by: userId,
+          updated_at: nowISO
+        };
+
+        const { data, error } = await this._query((client) =>
+          client
+            .from(this.portalChecklistsTable)
+            .upsert(rowPayload, { onConflict: 'period_key' })
+            .select()
+            .single()
+        );
+
+        if (!error && data) {
+          savedToDedicatedTable = true;
+          Object.assign(normalized, this._mapChecklistRowToMeta(data));
+        } else if (error && !this._isMissingTableError(error)) {
+          throw new Error(error.message || 'Erro ao salvar conferência do Portal Extrajudicial no Supabase.');
+        }
+      }
+
+      const allMeta = { ...this._readLocalPortalMeta(), [periodKey]: normalized };
       this._portalMetaCache = allMeta;
       try {
         localStorage.setItem(this.portalMetaKey, JSON.stringify(allMeta));
       } catch {}
-      await this._saveRemoteSetting('portal_extrajudicial_meta', allMeta);
-      return allMeta[periodKey];
+
+      if (!savedToDedicatedTable) {
+        await this._saveRemoteSetting('portal_extrajudicial_meta', allMeta);
+      }
+      return normalized;
     }
 
     /**
@@ -2402,7 +2576,17 @@
 
       this.unsubscribeRealtime();
 
-      const watchedTables = ['bills', 'profiles', 'categories', 'holidays', 'fixed_expenses', 'closed_periods', 'app_settings'];
+      const watchedTables = [
+        'bills',
+        'profiles',
+        'categories',
+        'holidays',
+        'fixed_expenses',
+        'closed_periods',
+        'portal_extrajudicial_entries',
+        'portal_extrajudicial_checklists',
+        'app_settings'
+      ];
       let channel = supabase.channel('contadiaria-db-sync');
 
       watchedTables.forEach((table) => {

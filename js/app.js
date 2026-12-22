@@ -413,6 +413,14 @@
           } else if (tableName === 'closed_periods') {
             await window.StorageService.getClosedPeriods();
             this.applyFiltersAndRender();
+          } else if (tableName === 'portal_extrajudicial_checklists') {
+            const portalMeta = await window.StorageService.getPortalMeta();
+            this.portalMeta = (portalMeta && typeof portalMeta === 'object') ? portalMeta : {};
+            if (this.activeTab === 'portal-extrajudicial') {
+              this.renderPortalExtrajudicialView();
+            }
+          } else if (tableName === 'portal_extrajudicial_entries') {
+            await this.loadData(false);
           } else if (tableName === 'app_settings') {
             const params = await window.StorageService.getHolidayParams();
             if (this.activeTab === 'feriados') {
@@ -3848,6 +3856,7 @@
 
         window.UIManager.setButtonLoading(submitBtn, true, 'Salvando...');
         try {
+          this._markLocalMutation('portal_extrajudicial_checklists');
           this._markLocalMutation('app_settings');
           const savedMeta = await window.StorageService.savePortalPeriodMeta(periodKey, periodMeta);
           this.portalMeta[periodKey] = savedMeta;
