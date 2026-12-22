@@ -174,6 +174,312 @@
     }
 
     /**
+     * Retorna todas as contas vinculadas a uma categoria/rubrica do Portal Extrajudicial (TJSP)
+     * @param {Array<Object>} bills
+     * @returns {Array<Object>}
+     */
+    getPortalLinkedBills(bills = []) {
+      const enriched = this.enrichBills(Array.isArray(bills) ? bills : []);
+      const rubricas = window.AppConfig.PORTAL_TJSP_RUBRICAS || [];
+      const groupsMeta = window.AppConfig.PORTAL_TJSP_GROUPS || {};
+
+      return enriched
+        .filter((b) => String(b.portalRubrica || '').trim() !== '')
+        .map((b) => {
+          const rubricaId = String(b.portalRubrica).trim();
+          const rubricaMeta = rubricas.find((r) => r.id === rubricaId) || {
+            id: rubricaId,
+            group: 'custeio',
+            label: `${rubricaId} - Rubrica TJSP`
+          };
+          const groupMeta = groupsMeta[rubricaMeta.group] || {
+            id: rubricaMeta.group,
+            label: 'Despesas da Serventia',
+            shortLabel: 'Geral',
+            badgeClass: 'bg-slate-100 text-slate-700 border-slate-200'
+          };
+          return {
+            ...b,
+            portalRubrica: rubricaId,
+            portalRubricaLabel: rubricaMeta.label,
+            portalGroupId: groupMeta.id,
+            portalGroupLabel: groupMeta.label,
+            portalGroupShortLabel: groupMeta.shortLabel,
+            portalGroupBadgeClass: groupMeta.badgeClass
+          };
+        });
+    }
+
+    /**
+     * Apuração mensal individualizada de todas as contas/rubricas do Portal Extrajudicial TJSP
+     * Lê diretamente das despesas de Contas a Pagar classificadas com rubrica do Portal
+     * @param {Array<Object>} bills
+     * @param {number} year
+     * @param {number} monthIndex (0-11)
+     * @param {Object} [options={}]
+     * @returns {Object}
+     */
+    getPortalMonthlyApuration(bills = [], year, monthIndex, options = {}) {
+      const y = Number(year);
+      const m = Number(monthIndex);
+      const pad = (n) => String(n).padStart(2, '0');
+      const periodKey = `${y}-${pad(m + 1)}`;
+      const dateBasis = options.dateBasis === 'paymentDate' ? 'paymentDate' : 'dueDate';
+      const statusFilter = options.status || 'todos';
+      const groupFilter = options.group || 'todos';
+      const search = String(options.search || '').trim().toLowerCase();
+      const onlyWithMovement = Boolean(options.onlyWithMovement);
+
+      const rubricas = window.AppConfig.PORTAL_TJSP_RUBRICAS || [];
+      const groupsMeta = window.AppConfig.PORTAL_TJSP_GROUPS || {};
+      const linkedBills = this.getPortalLinkedBills(bills);
+
+      const matchesMonth = (b) => {
+        const refDate = dateBasis === 'paymentDate' ? b.paymentDate : b.dueDate;
+        return Boolean(refDate && String(refDate).startsWith(periodKey));
+      };
+
+      const monthBillsAllStatus = linkedBills.filter(matchesMonth);
+      const monthBills = monthBillsAllStatus.filter((b) => {
+        if (statusFilter === 'pago') return b.effectiveStatus === 'pago';
+        if (statusFilter === 'pendente') return b.effectiveStatus !== 'pago';
+        return true;
+      });
+
+      // Inicializa todas as rubricas oficiais do Plano de Contas TJSP
+      const map = {};
+      rubricas.forEach((r) => {
+        const gMeta = groupsMeta[r.group] || {
+          id: r.group,
+          label: 'Despesas da Serventia',
+          shortLabel: 'Geral',
+          badgeClass: 'bg-slate-100 text-slate-700 border-slate-200'
+        };
+        map[r.id] = {
+          rubricaId: r.id,
+          rubricaLabel: r.label,
+          groupId: gMeta.id,
+          groupLabel: gMeta.label,
+          groupShortLabel: gMeta.shortLabel,
+          groupBadgeClass: gMeta.badgeClass,
+          total: 0,
+          paidTotal: 0,
+          pendingTotal: 0,
+          count: 0,
+          paidCount: 0,
+          pendingCount: 0,
+          bills: []
+        };
+      });
+
+      monthBills.forEach((b) => {
+        const rId = b.portalRubrica;
+        if (!map[rId]) {
+          map[rId] = {
+            rubricaId: rId,
+            rubricaLabel: b.portalRubricaLabel || `${rId} - Rubrica TJSP`,
+            groupId: b.portalGroupId || 'custeio',
+            groupLabel: b.portalGroupLabel || 'Despesas da Serventia',
+            groupShortLabel: b.portalGroupShortLabel || 'Geral',
+            groupBadgeClass: b.portalGroupBadgeClass || 'bg-slate-100 text-slate-700 border-slate-200',
+            total: 0,
+            paidTotal: 0,
+            pendingTotal: 0,
+            count: 0,
+            paidCount: 0,
+            pendingCount: 0,
+            bills: []
+          };
+        }
+        const amt = Number(b.amount) || 0;
+        map[rId].total += amt;
+        map[rId].count += 1;
+        if (b.effectiveStatus === 'pago') {
+          map[rId].paidTotal += amt;
+          map[rId].paidCount += 1;
+        } else {
+          map[rId].pendingTotal += amt;
+          map[rId].pendingCount += 1;
+        }
+        map[rId].bills.push(b);
+      });
+
+      const allRows = Object.values(map)
+        .map((row) => ({
+          ...row,
+          bills: row.bills.sort((a, b) =>
+            String((dateBasis === 'paymentDate' ? a.paymentDate : a.dueDate) || '').localeCompare(
+              String((dateBasis === 'paymentDate' ? b.paymentDate : b.dueDate) || '')
+            )
+          )
+        }))
+        .sort((a, b) => String(a.rubricaId).localeCompare(String(b.rubricaId)));
+
+      const rows = allRows.filter((row) => {
+        if (onlyWithMovement && row.count === 0) return false;
+        if (groupFilter !== 'todos' && row.groupId !== groupFilter) return false;
+        if (search) {
+          const hay = [
+            row.rubricaId,
+            row.rubricaLabel,
+            row.groupLabel,
+            ...row.bills.map((b) => `${b.description} ${b.invoiceNumber || ''} ${b.notes || ''}`)
+          ]
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(search)) return false;
+        }
+        return true;
+      });
+
+      const totalAmount = monthBills.reduce((s, b) => s + (Number(b.amount) || 0), 0);
+      const paidBills = monthBills.filter((b) => b.effectiveStatus === 'pago');
+      const pendingBills = monthBills.filter((b) => b.effectiveStatus !== 'pago');
+      const activeRubricasCount = allRows.filter((r) => r.count > 0).length;
+
+      return {
+        periodKey,
+        rows,
+        allRows,
+        monthBills,
+        kpis: {
+          totalAmount,
+          totalCount: monthBills.length,
+          paidAmount: paidBills.reduce((s, b) => s + (Number(b.amount) || 0), 0),
+          paidCount: paidBills.length,
+          pendingAmount: pendingBills.reduce((s, b) => s + (Number(b.amount) || 0), 0),
+          pendingCount: pendingBills.length,
+          activeRubricasCount,
+          totalRubricasCount: allRows.length
+        }
+      };
+    }
+
+    /**
+     * Matriz anual (Jan a Dez) de todas as contas/rubricas do Portal Extrajudicial TJSP
+     * @param {Array<Object>} bills
+     * @param {number} year
+     * @param {Object} [options={}]
+     * @returns {{ rows: Array<Object>, monthTotals: Array<number>, grandTotal: number }}
+     */
+    getPortalAnnualMatrix(bills = [], year, options = {}) {
+      const yStr = String(year);
+      const dateBasis = options.dateBasis === 'paymentDate' ? 'paymentDate' : 'dueDate';
+      const statusFilter = options.status || 'todos';
+      const groupFilter = options.group || 'todos';
+      const onlyWithMovement = Boolean(options.onlyWithMovement);
+
+      const rubricas = window.AppConfig.PORTAL_TJSP_RUBRICAS || [];
+      const groupsMeta = window.AppConfig.PORTAL_TJSP_GROUPS || {};
+      const linkedBills = this.getPortalLinkedBills(bills).filter((b) => {
+        const refDate = dateBasis === 'paymentDate' ? b.paymentDate : b.dueDate;
+        if (!refDate || !String(refDate).startsWith(yStr + '-')) return false;
+        if (statusFilter === 'pago') return b.effectiveStatus === 'pago';
+        if (statusFilter === 'pendente') return b.effectiveStatus !== 'pago';
+        return true;
+      });
+
+      const map = {};
+      rubricas.forEach((r) => {
+        const gMeta = groupsMeta[r.group] || {
+          id: r.group,
+          label: 'Despesas da Serventia',
+          shortLabel: 'Geral',
+          badgeClass: 'bg-slate-100 text-slate-700 border-slate-200'
+        };
+        map[r.id] = {
+          rubricaId: r.id,
+          rubricaLabel: r.label,
+          groupId: gMeta.id,
+          groupShortLabel: gMeta.shortLabel,
+          groupBadgeClass: gMeta.badgeClass,
+          months: Array(12).fill(0),
+          annualTotal: 0,
+          count: 0
+        };
+      });
+
+      const monthTotals = Array(12).fill(0);
+      let grandTotal = 0;
+
+      linkedBills.forEach((b) => {
+        const refDate = dateBasis === 'paymentDate' ? b.paymentDate : b.dueDate;
+        const mIdx = parseInt(String(refDate).split('-')[1], 10) - 1;
+        if (isNaN(mIdx) || mIdx < 0 || mIdx > 11) return;
+
+        const rId = b.portalRubrica;
+        if (!map[rId]) {
+          map[rId] = {
+            rubricaId: rId,
+            rubricaLabel: b.portalRubricaLabel || `${rId} - Rubrica TJSP`,
+            groupId: b.portalGroupId || 'custeio',
+            groupShortLabel: b.portalGroupShortLabel || 'Geral',
+            groupBadgeClass: b.portalGroupBadgeClass || 'bg-slate-100 text-slate-700 border-slate-200',
+            months: Array(12).fill(0),
+            annualTotal: 0,
+            count: 0
+          };
+        }
+
+        const amt = Number(b.amount) || 0;
+        map[rId].months[mIdx] += amt;
+        map[rId].annualTotal += amt;
+        map[rId].count += 1;
+        if (groupFilter === 'todos' || map[rId].groupId === groupFilter) {
+          monthTotals[mIdx] += amt;
+          grandTotal += amt;
+        }
+      });
+
+      const rows = Object.values(map)
+        .filter((row) => {
+          if (groupFilter !== 'todos' && row.groupId !== groupFilter) return false;
+          if (onlyWithMovement && row.count === 0) return false;
+          return true;
+        })
+        .sort((a, b) => String(a.rubricaId).localeCompare(String(b.rubricaId)));
+
+      return { rows, monthTotals, grandTotal };
+    }
+
+    /**
+     * Filtra lançamentos de uma conta/rubrica específica do Portal Extrajudicial (ou todas)
+     * dentro de um período personalizado (startDate até endDate) para extração de relatório
+     * @param {Array<Object>} bills
+     * @param {Object} params { rubricaId, startDate, endDate, status, dateBasis }
+     * @returns {Array<Object>}
+     */
+    getBillsForPortalAccountReport(bills = [], params = {}) {
+      const rubricaId = String(params.rubricaId || 'todas').trim();
+      const startDate = params.startDate || null;
+      const endDate = params.endDate || null;
+      const status = params.status || 'todos';
+      const dateBasis = params.dateBasis === 'paymentDate' ? 'paymentDate' : 'dueDate';
+
+      const linked = this.getPortalLinkedBills(bills);
+
+      return linked
+        .filter((b) => {
+          if (rubricaId && rubricaId !== 'todas' && b.portalRubrica !== rubricaId) {
+            return false;
+          }
+          if (status === 'pago' && b.effectiveStatus !== 'pago') return false;
+          if (status === 'pendente' && b.effectiveStatus === 'pago') return false;
+
+          const refDate = dateBasis === 'paymentDate' ? b.paymentDate : b.dueDate;
+          if (!refDate) return false;
+          if (startDate && refDate < startDate) return false;
+          if (endDate && refDate > endDate) return false;
+          return true;
+        })
+        .sort((a, b) => {
+          const da = (dateBasis === 'paymentDate' ? a.paymentDate : a.dueDate) || '';
+          const db = (dateBasis === 'paymentDate' ? b.paymentDate : b.dueDate) || '';
+          return String(da).localeCompare(String(db));
+        });
+    }
+
+    /**
      * Filtra lançamentos do Portal Extrajudicial TJSP por competência (YYYY-MM), status, grupo e busca
      * @param {Array<Object>} entries
      * @param {Object} filters
@@ -352,7 +658,16 @@
      */
     enrichBills(bills, context = {}) {
       return bills.map((b) => {
-        const expenseType = b.expenseType || (b.category === 'fixas' ? 'fixa' : 'variavel');
+        const rawBillType = String(b.billType || '').trim().toUpperCase();
+        const expenseType =
+          b.expenseType === 'fixa' || b.expenseType === 'variavel'
+            ? b.expenseType
+            : rawBillType === 'F'
+            ? 'fixa'
+            : rawBillType === 'V'
+            ? 'variavel'
+            : (b.category === 'fixas' ? 'fixa' : 'variavel');
+        const billType = expenseType === 'fixa' ? 'F' : 'V';
         const dueDate = b.dueDate || '';
         const amount = Number(b.amount) || 0;
         const description = b.description || '';
@@ -424,6 +739,7 @@
           paymentMethod,
           notes,
           expenseType,
+          billType,
           expenseTypeMeta,
           effectiveStatus,
           relativeDate,

@@ -1088,14 +1088,7 @@
 
         const portalRubricaSelect = document.getElementById('bill-portal-rubrica');
         if (portalRubricaSelect) {
-          let linkedRubrica = String(bill.portalRubrica || '').trim();
-          if (!linkedRubrica && window.App && Array.isArray(window.App.allPortalExpenses)) {
-            const linked = window.App.allPortalExpenses.find(
-              (p) => p.sourceBillId && String(p.sourceBillId) === String(bill.id)
-            );
-            if (linked && linked.rubricaId) linkedRubrica = linked.rubricaId;
-          }
-          portalRubricaSelect.value = linkedRubrica;
+          portalRubricaSelect.value = String(bill.portalRubrica || '').trim();
         }
       } else {
         modalTitle.textContent = 'Nova Conta / Despesa';
@@ -3462,7 +3455,7 @@
     }
 
     // =========================================================================
-    // PORTAL EXTRAJUDICIAL — TJSP (RENDERIZAÇÃO E MODAL)
+    // PORTAL EXTRAJUDICIAL — TJSP (APURAÇÃO MENSAL, MATRIZ ANUAL & RELATÓRIOS)
     // =========================================================================
 
     populatePortalRubricaSelect() {
@@ -3478,15 +3471,6 @@
         })
         .join('');
 
-      const portalSelect = document.getElementById('portal-expense-rubrica');
-      if (portalSelect) {
-        const currentVal = portalSelect.value;
-        portalSelect.innerHTML = optgroupsHtml;
-        if (currentVal && rubricas.some((r) => r.id === currentVal)) {
-          portalSelect.value = currentVal;
-        }
-      }
-
       const billPortalSelect = document.getElementById('bill-portal-rubrica');
       if (billPortalSelect) {
         const currentVal = billPortalSelect.value;
@@ -3495,297 +3479,310 @@
           billPortalSelect.value = currentVal;
         }
       }
+
+      const reportRubricaSelect = document.getElementById('portal-report-rubrica');
+      if (reportRubricaSelect) {
+        const currentVal = reportRubricaSelect.value || 'todas';
+        reportRubricaSelect.innerHTML = `<option value="todas">Todas as Contas do Portal Extrajudicial</option>${optgroupsHtml}`;
+        if (currentVal === 'todas' || rubricas.some((r) => r.id === currentVal)) {
+          reportRubricaSelect.value = currentVal;
+        }
+      }
     }
 
-    switchPortalTab(tab = 'entries') {
-      const btnEntries = document.getElementById('tab-btn-portal-entries');
-      const btnSummary = document.getElementById('tab-btn-portal-summary');
-      const contentEntries = document.getElementById('tab-content-portal-entries');
-      const contentSummary = document.getElementById('tab-content-portal-summary');
-
+    switchPortalTab(tab = 'monthly') {
+      const tabs = ['monthly', 'annual', 'checklist'];
       const activeClasses = ['border-indigo-600', 'text-indigo-900', 'dark:text-indigo-300', 'bg-indigo-50/60', 'dark:bg-indigo-950/30', 'font-bold'];
       const inactiveClasses = ['border-transparent', 'text-slate-600', 'dark:text-slate-400', 'font-semibold'];
 
-      if (tab === 'summary') {
-        btnSummary?.classList.add(...activeClasses);
-        btnSummary?.classList.remove(...inactiveClasses);
-        btnEntries?.classList.remove(...activeClasses);
-        btnEntries?.classList.add(...inactiveClasses);
-        contentEntries?.classList.add('hidden');
-        contentSummary?.classList.remove('hidden');
-      } else {
-        btnEntries?.classList.add(...activeClasses);
-        btnEntries?.classList.remove(...inactiveClasses);
-        btnSummary?.classList.remove(...activeClasses);
-        btnSummary?.classList.add(...inactiveClasses);
-        contentEntries?.classList.remove('hidden');
-        contentSummary?.classList.add('hidden');
-      }
-      if (window.lucide) window.lucide.createIcons();
-    }
-
-    openPortalExpenseModal(entry = null, defaultCompetence = '') {
-      this.populatePortalRubricaSelect();
-      const modal = document.getElementById('portal-expense-modal');
-      const form = document.getElementById('portal-expense-form');
-      const title = document.getElementById('portal-modal-title');
-      const submitText = document.getElementById('btn-save-portal-expense-text');
-      if (!modal || !form) return;
-
-      form.reset();
-
-      if (entry) {
-        if (title) title.textContent = 'Editar Despesa — Portal Extrajudicial TJSP';
-        if (submitText) submitText.textContent = 'Salvar Alterações';
-        document.getElementById('portal-expense-id').value = entry.id || '';
-        document.getElementById('portal-expense-source-bill-id').value = entry.sourceBillId || '';
-        document.getElementById('portal-expense-description').value = entry.description || '';
-        document.getElementById('portal-expense-supplier').value = entry.supplier || '';
-        document.getElementById('portal-expense-amount').value = entry.amount || '';
-        document.getElementById('portal-expense-rubrica').value = entry.rubricaId || '2.05';
-        document.getElementById('portal-expense-date').value = entry.expenseDate || window.AppConfig.utils.toISODateString();
-        document.getElementById('portal-expense-status').value = entry.portalStatus || 'pendente';
-        document.getElementById('portal-expense-doc-type').value = entry.documentType || 'NF-e';
-        document.getElementById('portal-expense-invoice').value = entry.invoiceNumber || '';
-        document.getElementById('portal-expense-notes').value = entry.notes || '';
-      } else {
-        if (title) title.textContent = 'Nova Despesa — Portal Extrajudicial TJSP';
-        if (submitText) submitText.textContent = 'Salvar Despesa';
-        document.getElementById('portal-expense-id').value = '';
-        document.getElementById('portal-expense-source-bill-id').value = '';
-        let defaultDate = window.AppConfig.utils.toISODateString();
-        if (defaultCompetence && /^\d{4}-\d{2}$/.test(defaultCompetence) && !defaultDate.startsWith(defaultCompetence)) {
-          defaultDate = `${defaultCompetence}-01`;
+      tabs.forEach((t) => {
+        const btn = document.getElementById(`tab-btn-portal-${t}`);
+        const content = document.getElementById(`tab-content-portal-${t}`);
+        const isActive = t === tab;
+        if (btn) {
+          if (isActive) {
+            btn.classList.add(...activeClasses);
+            btn.classList.remove(...inactiveClasses);
+          } else {
+            btn.classList.remove(...activeClasses);
+            btn.classList.add(...inactiveClasses);
+          }
         }
-        document.getElementById('portal-expense-date').value = defaultDate;
-        document.getElementById('portal-expense-status').value = 'pendente';
-        document.getElementById('portal-expense-doc-type').value = 'NF-e';
-      }
+        if (content) {
+          content.classList.toggle('hidden', !isActive);
+        }
+      });
 
-      modal.classList.remove('hidden');
-      document.body.classList.add('overflow-hidden');
-      setTimeout(() => document.getElementById('portal-expense-description')?.focus(), 60);
       if (window.lucide) window.lucide.createIcons();
     }
 
-    closePortalExpenseModal() {
-      const modal = document.getElementById('portal-expense-modal');
-      if (modal) modal.classList.add('hidden');
-      document.body.classList.remove('overflow-hidden');
-    }
-
-    renderPortalExtrajudicial(allPeriodEntries = [], filteredEntries = [], periodMeta = {}, periodKey = '') {
+    renderPortalExtrajudicialApuration(apuration, annualMatrix, periodMeta = {}, year = 2026, expandedRubricas = new Set()) {
       const format = window.AppConfig.utils.formatBRL;
-      const rubricas = window.AppConfig.PORTAL_TJSP_RUBRICAS || [];
-      const groupsMeta = window.AppConfig.PORTAL_TJSP_GROUPS || {};
+      const kpis = apuration?.kpis || {
+        totalAmount: 0,
+        totalCount: 0,
+        paidAmount: 0,
+        paidCount: 0,
+        pendingAmount: 0,
+        pendingCount: 0,
+        activeRubricasCount: 0,
+        totalRubricasCount: (window.AppConfig.PORTAL_TJSP_RUBRICAS || []).length
+      };
 
-      // 1. KPIs da competência inteira (independente de busca textual)
-      const kpis = window.BillService.calculatePortalKPIs(allPeriodEntries);
+      // 1. Atualiza os 4 KPIs
       const totalAmountEl = document.getElementById('portal-kpi-total-amount');
       const totalCountEl = document.getElementById('portal-kpi-total-count');
+      const activeAccountsEl = document.getElementById('portal-kpi-active-accounts');
+      const paidAmountEl = document.getElementById('portal-kpi-paid-amount');
+      const paidCountEl = document.getElementById('portal-kpi-paid-count');
       const pendingAmountEl = document.getElementById('portal-kpi-pending-amount');
       const pendingCountEl = document.getElementById('portal-kpi-pending-count');
-      const launchedAmountEl = document.getElementById('portal-kpi-launched-amount');
-      const launchedPctEl = document.getElementById('portal-kpi-launched-pct');
-      const invCountEl = document.getElementById('portal-kpi-invoice-count');
-      const invAlertEl = document.getElementById('portal-kpi-invoice-alert');
 
       if (totalAmountEl) totalAmountEl.textContent = format(kpis.totalAmount);
-      if (totalCountEl) totalCountEl.textContent = `${kpis.totalCount} ${kpis.totalCount === 1 ? 'despesa vinculada' : 'despesas vinculadas'}`;
+      if (totalCountEl) totalCountEl.textContent = `${kpis.totalCount} ${kpis.totalCount === 1 ? 'lançamento vinculado' : 'lançamentos vinculados'}`;
+      if (activeAccountsEl) activeAccountsEl.textContent = `${kpis.activeRubricasCount} / ${kpis.totalRubricasCount}`;
+      if (paidAmountEl) paidAmountEl.textContent = format(kpis.paidAmount);
+      if (paidCountEl) paidCountEl.textContent = `${kpis.paidCount} ${kpis.paidCount === 1 ? 'despesa quitada' : 'despesas quitadas'}`;
       if (pendingAmountEl) pendingAmountEl.textContent = format(kpis.pendingAmount);
-      if (pendingCountEl) pendingCountEl.textContent = `${kpis.pendingCount} aguardando digitação`;
-      if (launchedAmountEl) launchedAmountEl.textContent = format(kpis.launchedAmount);
-      if (launchedPctEl) launchedPctEl.textContent = `${kpis.completionPct}% concluído (${kpis.launchedCount} itens)`;
-      if (invCountEl) invCountEl.textContent = `${kpis.withInvoiceCount} / ${kpis.totalCount}`;
-      if (invAlertEl) {
-        if (kpis.withoutInvoiceCount > 0) {
-          invAlertEl.textContent = `${kpis.withoutInvoiceCount} sem NF/Doc informado`;
-          invAlertEl.className = 'text-[10px] font-bold text-amber-600 dark:text-amber-400 mt-0.5';
-        } else {
-          invAlertEl.textContent = kpis.totalCount > 0 ? 'Todos com comprovante' : 'Nenhum lançamento no mês';
-          invAlertEl.className = 'text-[10px] text-emerald-600 dark:text-emerald-400 mt-0.5';
-        }
-      }
+      if (pendingCountEl) pendingCountEl.textContent = `${kpis.pendingCount} ${kpis.pendingCount === 1 ? 'despesa em aberto' : 'despesas em aberto'}`;
 
-      // 2. Tabela de Lançamentos da Competência
-      const tbody = document.getElementById('portal-expenses-table-body');
+      // 2. Renderiza Tabela de Apuração Mensal Individualizada por Conta (Sub-aba 1)
+      const tbody = document.getElementById('portal-monthly-accounts-body');
+      const rows = Array.isArray(apuration?.rows) ? apuration.rows : [];
       if (tbody) {
-        if (filteredEntries.length === 0) {
+        if (rows.length === 0) {
           tbody.innerHTML = `
             <tr>
               <td colspan="7" class="py-10 text-center text-slate-400">
                 <div class="flex flex-col items-center justify-center gap-2">
                   <i data-lucide="landmark" class="w-8 h-8 text-slate-300"></i>
-                  <p class="text-xs font-medium text-slate-500">Nenhuma despesa do Portal Extrajudicial nesta competência.</p>
-                  <p class="text-[11px] text-slate-400">Use <strong>"Importar do Mês"</strong> para trazer as contas do Livro Diário (LD) ou clique em <strong>"+ Nova Despesa do Portal"</strong>.</p>
+                  <p class="text-xs font-medium text-slate-500">Nenhuma conta do Portal Extrajudicial encontrada com os filtros atuais.</p>
+                  <p class="text-[11px] text-slate-400">Classifique suas despesas em <strong>Contas a Pagar</strong> selecionando a <strong>Categoria Portal Extrajudicial (TJSP)</strong> para apurá-las automaticamente aqui.</p>
                 </div>
               </td>
             </tr>
           `;
         } else {
-          tbody.innerHTML = filteredEntries.map((item) => {
-            const rubricaMeta = rubricas.find((r) => r.id === item.rubricaId) || { id: item.rubricaId, group: 'custeio', label: `${item.rubricaId || '2.05'} - Rubrica TJSP` };
-            const groupMeta = groupsMeta[rubricaMeta.group] || { shortLabel: 'Custeio', badgeClass: 'bg-slate-100 text-slate-700 border-slate-200' };
-            const statusVal = item.portalStatus || 'pendente';
-            const dateFormatted = item.expenseDate ? window.AppConfig.utils.formatDate(item.expenseDate) : '-';
-            const hasInv = Boolean(String(item.invoiceNumber || '').trim());
+          let sumPaid = 0;
+          let sumPending = 0;
+          let sumTotal = 0;
+          let sumCount = 0;
 
-            const statusSelectClass =
-              statusVal === 'conferido'
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
-                : statusVal === 'lancado'
-                ? 'bg-sky-50 text-sky-800 border-sky-300 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800'
-                : 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800';
+          const bodyHtml = rows.map((row) => {
+            sumPaid += row.paidTotal;
+            sumPending += row.pendingTotal;
+            sumTotal += row.total;
+            sumCount += row.count;
 
-            return `
-              <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors" data-portal-id="${item.id}">
-                <td class="py-2.5 px-3 whitespace-nowrap font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
-                  ${dateFormatted}
+            const hasVal = row.count > 0;
+            const plainNum = row.total.toFixed(2).replace('.', ',');
+            const isExpanded = expandedRubricas && expandedRubricas.has(row.rubricaId);
+
+            const mainRow = `
+              <tr class="transition-colors ${hasVal ? 'bg-white dark:bg-slate-900 hover:bg-indigo-50/40 dark:hover:bg-slate-800/50' : 'bg-slate-50/40 dark:bg-slate-900/40 text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/30'}">
+                <td class="py-2.5 px-3 whitespace-nowrap">
+                  <span class="inline-block px-2 py-0.5 rounded text-[10px] font-bold border ${row.groupBadgeClass}">
+                    ${row.groupShortLabel}
+                  </span>
                 </td>
                 <td class="py-2.5 px-3">
-                  <div class="font-bold text-slate-900 dark:text-white leading-snug flex items-center gap-1.5 flex-wrap">
-                    <span>${item.description}</span>
-                    ${item.location ? `<span class="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">${item.location}</span>` : ''}
-                  </div>
-                  <div class="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2 flex-wrap">
-                    ${item.supplier ? `<span>Fornecedor: <strong>${item.supplier}</strong></span>` : ''}
-                    ${item.notes ? `<span class="truncate max-w-[240px]" title="${item.notes}">• ${item.notes}</span>` : ''}
-                  </div>
-                </td>
-                <td class="py-2.5 px-3">
-                  <div class="flex flex-col gap-0.5">
-                    <span class="inline-block w-fit px-1.5 py-0.2 rounded text-[9px] font-bold border ${groupMeta.badgeClass}">
-                      ${groupMeta.shortLabel}
-                    </span>
-                    <span class="text-[11px] font-medium text-slate-700 dark:text-slate-300 leading-tight">
-                      ${rubricaMeta.label}
-                    </span>
+                  <div class="font-bold ${hasVal ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'} leading-snug">
+                    ${row.rubricaLabel}
                   </div>
                 </td>
                 <td class="py-2.5 px-3 text-center whitespace-nowrap">
                   ${
-                    hasInv
-                      ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800">
-                           <i data-lucide="file-check-2" class="w-3 h-3"></i>
-                           <span>${item.documentType ? `${item.documentType}: ` : ''}${item.invoiceNumber}</span>
-                         </span>`
-                      : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800" title="A Corregedoria exige comprovante fiscal hábil arquivado">
-                           <i data-lucide="alert-triangle" class="w-3 h-3"></i>
-                           <span>Sem NF/Doc</span>
-                         </span>`
+                    hasVal
+                      ? `<span class="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">${row.count}</span>`
+                      : `<span class="text-slate-300 dark:text-slate-600">0</span>`
                   }
                 </td>
-                <td class="py-2.5 px-3 text-right font-extrabold tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
-                  ${format(item.amount)}
+                <td class="py-2.5 px-3 text-right tabular-nums whitespace-nowrap ${row.paidTotal > 0 ? 'font-bold text-emerald-700 dark:text-emerald-400' : 'text-slate-300 dark:text-slate-600'}">
+                  ${format(row.paidTotal)}
+                </td>
+                <td class="py-2.5 px-3 text-right tabular-nums whitespace-nowrap ${row.pendingTotal > 0 ? 'font-bold text-amber-700 dark:text-amber-400' : 'text-slate-300 dark:text-slate-600'}">
+                  ${format(row.pendingTotal)}
+                </td>
+                <td class="py-2.5 px-3 text-right tabular-nums whitespace-nowrap ${hasVal ? 'font-extrabold text-slate-900 dark:text-white text-sm' : 'text-slate-400'}">
+                  ${format(row.total)}
                 </td>
                 <td class="py-2.5 px-3 text-center whitespace-nowrap">
-                  <select
-                    class="select-portal-inline-status px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${statusSelectClass}"
-                    data-portal-id="${item.id}"
-                  >
-                    <option value="pendente" ${statusVal === 'pendente' ? 'selected' : ''}>⏳ Pendente</option>
-                    <option value="lancado" ${statusVal === 'lancado' ? 'selected' : ''}>📤 Lançado no Portal</option>
-                    <option value="conferido" ${statusVal === 'conferido' ? 'selected' : ''}>✅ Conferido</option>
-                  </select>
-                </td>
-                <td class="py-2.5 px-3 text-center whitespace-nowrap">
-                  <div class="flex items-center justify-center gap-1">
+                  <div class="inline-flex items-center justify-center gap-1">
                     <button
                       type="button"
-                      class="btn-edit-portal-expense p-1.5 rounded-lg text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors cursor-pointer"
-                      data-portal-id="${item.id}"
-                      title="Editar despesa / rubrica TJSP"
+                      class="btn-copy-rubrica-value px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-indigo-50 text-slate-700 hover:text-indigo-800 dark:text-slate-200 text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                      data-copy-val="${plainNum}"
+                      data-rubrica-label="${row.rubricaLabel}"
+                      title="Copiar ${plainNum} para colar no Portal TJSP"
                     >
-                      <i data-lucide="edit-2" class="w-3.5 h-3.5"></i>
+                      <i data-lucide="copy" class="w-3 h-3"></i>
+                      <span>Copiar</span>
                     </button>
+                    ${
+                      hasVal
+                        ? `<button
+                             type="button"
+                             class="btn-toggle-portal-rubrica-detail px-2 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                             data-rubrica-id="${row.rubricaId}"
+                             title="${isExpanded ? 'Ocultar despesas desta conta' : 'Ver despesas que compõem este valor'}"
+                           >
+                             <i data-lucide="${isExpanded ? 'chevron-up' : 'chevron-down'}" class="w-3 h-3"></i>
+                             <span>Detalhar</span>
+                           </button>`
+                        : ''
+                    }
                     <button
                       type="button"
-                      class="btn-delete-portal-expense p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
-                      data-portal-id="${item.id}"
-                      data-portal-desc="${item.description}"
-                      title="Excluir do controle do Portal Extrajudicial"
+                      class="btn-extract-portal-rubrica-report px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1 shadow-2xs"
+                      data-rubrica-id="${row.rubricaId}"
+                      data-rubrica-label="${row.rubricaLabel}"
+                      title="Extrair relatório individual desta conta do Portal Extrajudicial"
                     >
-                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      <i data-lucide="file-text" class="w-3 h-3"></i>
+                      <span>Relatório</span>
                     </button>
                   </div>
                 </td>
               </tr>
             `;
+
+            if (!isExpanded || !hasVal) return mainRow;
+
+            const detailItemsHtml = row.bills
+              .map((b) => {
+                const isPaid = b.effectiveStatus === 'pago';
+                return `
+                  <tr class="text-[11px] border-t border-indigo-100/80 dark:border-indigo-900/40">
+                    <td class="py-1.5 px-2.5 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">${window.AppConfig.utils.formatDate(b.dueDate)}</td>
+                    <td class="py-1.5 px-2.5 font-semibold text-slate-900 dark:text-white">${b.description}${b.notes ? ` <span class="text-slate-400 font-normal">— ${b.notes}</span>` : ''}</td>
+                    <td class="py-1.5 px-2.5 text-center whitespace-nowrap">
+                      <span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800">${b.location || 'LD'}</span>
+                    </td>
+                    <td class="py-1.5 px-2.5 text-center whitespace-nowrap text-slate-600 dark:text-slate-400">
+                      ${b.invoiceNumber || b.documentNumber || '<span class="text-amber-600">Sem NF/Doc</span>'}
+                    </td>
+                    <td class="py-1.5 px-2.5 text-center whitespace-nowrap">
+                      ${
+                        isPaid
+                          ? `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Pago${b.paymentDate ? ` (${window.AppConfig.utils.formatDate(b.paymentDate)})` : ''}</span>`
+                          : `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">Aguardando</span>`
+                      }
+                    </td>
+                    <td class="py-1.5 px-2.5 text-right font-bold tabular-nums text-slate-900 dark:text-white whitespace-nowrap">${format(b.amount)}</td>
+                  </tr>
+                `;
+              })
+              .join('');
+
+            const detailRow = `
+              <tr class="bg-indigo-50/40 dark:bg-indigo-950/20">
+                <td colspan="7" class="p-3">
+                  <div class="rounded-lg border border-indigo-200/80 dark:border-indigo-900/60 bg-white dark:bg-slate-900 overflow-hidden">
+                    <div class="px-3 py-1.5 bg-indigo-50/80 dark:bg-indigo-950/50 text-[10px] font-bold text-indigo-900 dark:text-indigo-200 uppercase tracking-wider flex items-center justify-between">
+                      <span>Composição de ${row.rubricaLabel} (${row.count} lançamento(s))</span>
+                      <span>Total: ${format(row.total)}</span>
+                    </div>
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-left">
+                        <thead class="text-[10px] uppercase text-slate-500 bg-slate-50 dark:bg-slate-800/60">
+                          <tr>
+                            <th class="py-1.5 px-2.5">Vencimento</th>
+                            <th class="py-1.5 px-2.5">Descrição</th>
+                            <th class="py-1.5 px-2.5 text-center">Local</th>
+                            <th class="py-1.5 px-2.5 text-center">NF / Doc</th>
+                            <th class="py-1.5 px-2.5 text-center">Situação</th>
+                            <th class="py-1.5 px-2.5 text-right">Valor</th>
+                          </tr>
+                        </thead>
+                        <tbody>${detailItemsHtml}</tbody>
+                      </table>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+            `;
+
+            return mainRow + detailRow;
           }).join('');
+
+          const footerHtml = `
+            <tr class="bg-indigo-50/80 dark:bg-indigo-950/40 font-extrabold border-t-2 border-indigo-200 dark:border-indigo-800">
+              <td colspan="2" class="py-3 px-3 text-right uppercase text-[11px] text-indigo-900 dark:text-indigo-200">
+                TOTAL APURADO NO MÊS (${sumCount} lançamento(s)):
+              </td>
+              <td class="py-3 px-3 text-center text-indigo-900 dark:text-indigo-100">${sumCount}</td>
+              <td class="py-3 px-3 text-right tabular-nums text-emerald-700 dark:text-emerald-300">${format(sumPaid)}</td>
+              <td class="py-3 px-3 text-right tabular-nums text-amber-700 dark:text-amber-300">${format(sumPending)}</td>
+              <td class="py-3 px-3 text-right tabular-nums text-sm text-indigo-900 dark:text-indigo-100">${format(sumTotal)}</td>
+              <td></td>
+            </tr>
+          `;
+
+          tbody.innerHTML = bodyHtml + footerHtml;
         }
       }
 
-      // 3. Tabela Consolidada por Rubrica TJSP (Sub-aba 2)
-      const rubricaTbody = document.getElementById('portal-rubrica-summary-body');
-      if (rubricaTbody) {
-        const grouped = window.BillService.groupPortalExpensesByRubrica(allPeriodEntries);
-        if (grouped.length === 0) {
-          rubricaTbody.innerHTML = `
+      // 3. Renderiza Matriz Anual Comparativa (Jan–Dez) (Sub-aba 2)
+      const annualTitle = document.getElementById('portal-annual-matrix-title');
+      if (annualTitle) {
+        annualTitle.innerHTML = `<i data-lucide="calendar-range" class="w-3.5 h-3.5 text-indigo-600"></i><span>Controle Mensal Individualizado — Ano ${year} (Jan a Dez)</span>`;
+      }
+
+      const annualTbody = document.getElementById('portal-annual-matrix-body');
+      if (annualTbody && annualMatrix) {
+        const mRows = annualMatrix.rows || [];
+        if (mRows.length === 0) {
+          annualTbody.innerHTML = `
             <tr>
-              <td colspan="6" class="py-8 text-center text-slate-400 text-xs">
-                Nenhuma rubrica consolidada para esta competência.
+              <td colspan="14" class="py-8 text-center text-slate-400 text-xs">
+                Nenhuma conta do Portal Extrajudicial com valores em ${year}.
               </td>
             </tr>
           `;
         } else {
-          const grandTotal = grouped.reduce((s, g) => s + g.total, 0);
-          const rowsHtml = grouped.map((g) => {
-            const plainNum = g.total.toFixed(2).replace('.', ',');
-            const allDone = g.pendingCount === 0;
-            return `
-              <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-                <td class="py-2.5 px-3 whitespace-nowrap">
-                  <span class="inline-block px-2 py-0.5 rounded text-[10px] font-bold border ${g.groupBadgeClass}">
-                    ${g.groupShortLabel}
-                  </span>
-                </td>
-                <td class="py-2.5 px-3 font-semibold text-slate-800 dark:text-slate-200">
-                  ${g.rubricaLabel}
-                </td>
-                <td class="py-2.5 px-3 text-center font-bold text-slate-600 dark:text-slate-400">
-                  ${g.count}
-                </td>
-                <td class="py-2.5 px-3 text-center whitespace-nowrap">
-                  ${
-                    allDone
-                      ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Concluída</span>`
-                      : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">${g.pendingCount} pendente(s)</span>`
-                  }
-                </td>
-                <td class="py-2.5 px-3 text-right font-extrabold tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
-                  ${format(g.total)}
-                </td>
-                <td class="py-2.5 px-3 text-center whitespace-nowrap">
-                  <button
-                    type="button"
-                    class="btn-copy-rubrica-value px-2 py-1 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-800 dark:bg-slate-800 dark:text-slate-200 text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
-                    data-copy-val="${plainNum}"
-                    data-rubrica-label="${g.rubricaLabel}"
-                    title="Copiar ${plainNum} para colar no Portal TJSP"
-                  >
-                    <i data-lucide="copy" class="w-3 h-3"></i>
-                    <span>${plainNum}</span>
-                  </button>
-                </td>
-              </tr>
-            `;
-          }).join('');
+          const fmtCompact = (v) => (v > 0 ? format(v) : '<span class="text-slate-300 dark:text-slate-700">-</span>');
+          const matrixHtml = mRows
+            .map((r) => {
+              const cells = r.months
+                .map((val, mIdx) => {
+                  const has = val > 0;
+                  return `<td class="py-2 px-2 text-right tabular-nums whitespace-nowrap ${has ? 'font-semibold text-slate-800 dark:text-slate-200' : ''}" data-month="${mIdx}">${fmtCompact(val)}</td>`;
+                })
+                .join('');
+              return `
+                <tr class="hover:bg-indigo-50/40 dark:hover:bg-slate-800/40 transition-colors">
+                  <td class="py-2 px-3 font-semibold text-slate-800 dark:text-slate-200 sticky left-0 bg-white dark:bg-slate-900 border-r border-slate-100 dark:border-slate-800">
+                    <div class="truncate max-w-[260px]" title="${r.rubricaLabel}">${r.rubricaLabel}</div>
+                  </td>
+                  ${cells}
+                  <td class="py-2 px-3 text-right tabular-nums font-extrabold whitespace-nowrap text-indigo-900 dark:text-indigo-200 bg-indigo-50/30 dark:bg-indigo-950/20">
+                    ${format(r.annualTotal)}
+                  </td>
+                </tr>
+              `;
+            })
+            .join('');
 
-          rubricaTbody.innerHTML = rowsHtml + `
-            <tr class="bg-indigo-50/70 dark:bg-indigo-950/30 font-extrabold border-t-2 border-indigo-200 dark:border-indigo-800">
-              <td colspan="4" class="py-2.5 px-3 text-right uppercase text-[11px] text-indigo-900 dark:text-indigo-200">
-                Total Geral de Despesas da Competência (Portal TJSP):
+          const monthTotalCells = (annualMatrix.monthTotals || Array(12).fill(0))
+            .map((val) => `<td class="py-2.5 px-2 text-right tabular-nums font-extrabold whitespace-nowrap text-indigo-900 dark:text-indigo-200">${format(val)}</td>`)
+            .join('');
+
+          annualTbody.innerHTML = matrixHtml + `
+            <tr class="bg-indigo-50/80 dark:bg-indigo-950/40 font-extrabold border-t-2 border-indigo-200 dark:border-indigo-800">
+              <td class="py-2.5 px-3 uppercase text-[10px] text-indigo-900 dark:text-indigo-200 sticky left-0 bg-indigo-50 dark:bg-indigo-950 border-r border-indigo-200 dark:border-indigo-800">
+                TOTAL MENSAL (${year})
               </td>
-              <td class="py-2.5 px-3 text-right text-sm tabular-nums text-indigo-900 dark:text-indigo-100">
-                ${format(grandTotal)}
+              ${monthTotalCells}
+              <td class="py-2.5 px-3 text-right tabular-nums text-xs font-black text-indigo-950 dark:text-white">
+                ${format(annualMatrix.grandTotal || 0)}
               </td>
-              <td></td>
             </tr>
           `;
         }
       }
 
-      // 4. Checklist & Protocolo da Competência
+      // 4. Checklist & Protocolo da Competência (Sub-aba 3)
+      const periodKey = apuration?.periodKey || '';
       const periodLabelEl = document.getElementById('portal-checklist-period-label');
       if (periodLabelEl && periodKey && window.StorageService?.formatPeriodLabel) {
         periodLabelEl.textContent = `Competência: ${window.StorageService.formatPeriodLabel(periodKey)}`;

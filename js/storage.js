@@ -20,7 +20,6 @@
       this.closedPeriodsKey = 'contadiaria_closed_periods_v1';
       this.portalExpensesKey = 'contadiaria_portal_tjsp_expenses_v1';
       this.portalMetaKey = 'contadiaria_portal_tjsp_meta_v1';
-      this.billExpenseTypesKey = 'contadiaria_bill_expense_types_v1';
       this.billExtraFieldsKey = 'contadiaria_bill_extra_fields_v1';
       this.billsTable = 'bills';
       this.categoriesTable = 'categories';
@@ -34,7 +33,6 @@
       this._holidaysCache = [];
       this._portalExpensesCache = null;
       this._portalMetaCache = null;
-      this._billExpenseTypesCache = null;
       this._billExtraFieldsCache = null;
       this._realtimeChannel = null;
       this._init();
@@ -97,21 +95,11 @@
     }
 
     /**
-     * Lê o mapa auxiliar de classificação F/V (usado caso a tabela `bills` no Supabase não tenha a coluna `expense_type`)
+     * Converte o tipo de despesa para o código curto do banco ('F' ou 'V')
      * @private
      */
-    _readBillExpenseTypesMap() {
-      if (this._billExpenseTypesCache && typeof this._billExpenseTypesCache === 'object') {
-        return this._billExpenseTypesCache;
-      }
-      try {
-        const raw = localStorage.getItem(this.billExpenseTypesKey);
-        const parsed = raw ? JSON.parse(raw) : {};
-        this._billExpenseTypesCache = parsed && typeof parsed === 'object' ? parsed : {};
-      } catch {
-        this._billExpenseTypesCache = {};
-      }
-      return this._billExpenseTypesCache;
+    _toBillTypeCode(rawVal) {
+      return this._normalizeExpenseType(rawVal) === 'fixa' ? 'F' : 'V';
     }
 
     /**
@@ -133,23 +121,11 @@
     }
 
     /**
-     * Carrega os mapas auxiliares de campos extras / F/V do Supabase (`app_settings`)
+     * Carrega o mapa auxiliar de campos extras do Supabase (`app_settings`)
      */
     async loadBillExpenseTypesFallback() {
-      const localTypes = this._readBillExpenseTypesMap();
       const localExtra = this._readBillExtraFieldsMap();
-      const [remoteTypes, remoteExtra] = await Promise.all([
-        this._getRemoteSetting('bill_expense_types_fallback'),
-        this._getRemoteSetting('bill_extra_fields_fallback')
-      ]);
-
-      if (remoteTypes.available && remoteTypes.value && typeof remoteTypes.value === 'object') {
-        const mergedTypes = { ...localTypes, ...remoteTypes.value };
-        this._billExpenseTypesCache = mergedTypes;
-        try {
-          localStorage.setItem(this.billExpenseTypesKey, JSON.stringify(mergedTypes));
-        } catch {}
-      }
+      const remoteExtra = await this._getRemoteSetting('bill_extra_fields_fallback');
 
       if (remoteExtra.available && remoteExtra.value && typeof remoteExtra.value === 'object') {
         const mergedExtra = { ...localExtra, ...remoteExtra.value };
@@ -202,7 +178,7 @@
 
       const fieldSpecs = [
         { key: 'location', cols: ['location', 'unit', 'unidade', 'local'], normalize: (v) => (v === 'CG' ? 'LD' : (['LD', 'REC', 'SE'].includes(v) ? v : 'LD')) },
-        { key: 'expenseType', cols: ['expense_type', 'expenseType', 'type', 'tipo', 'bill_type', 'is_fixed'], normalize: (v) => this._normalizeExpenseType(v) || 'variavel' },
+        { key: 'expenseType', cols: ['billType', 'bill_type', 'expense_type', 'expenseType', 'type', 'tipo', 'is_fixed'], normalize: (v) => this._normalizeExpenseType(v) || 'variavel' },
         { key: 'category', cols: ['category', 'category_id', 'categoryId'], normalize: (v) => String(v || 'outros').trim() || 'outros' },
         { key: 'invoiceNumber', cols: ['invoice_number', 'invoiceNumber', 'nf_number', 'nf'], normalize: (v) => String(v || '').trim() },
         { key: 'documentNumber', cols: ['document_number', 'documentNumber', 'doc_number', 'doc'], normalize: (v) => String(v || '').trim() },
@@ -215,10 +191,18 @@
 
       const missingPatch = {};
       fieldSpecs.forEach(({ key, cols, normalize }) => {
-        if (submittedData[key] !== undefined && !this._rowHasAnyColumn(dbRow, cols)) {
-          const val = normalize(submittedData[key]);
+        const submittedVal =
+          key === 'expenseType'
+            ? (submittedData.expenseType !== undefined ? submittedData.expenseType : submittedData.billType)
+            : submittedData[key];
+        if (submittedVal !== undefined && !this._rowHasAnyColumn(dbRow, cols)) {
+          const val = normalize(submittedVal);
           savedBill[key] = val;
           missingPatch[key] = val;
+          if (key === 'expenseType') {
+            savedBill.billType = val === 'fixa' ? 'F' : 'V';
+            missingPatch.billType = savedBill.billType;
+          }
         }
       });
 
@@ -235,16 +219,13 @@
 
       if (Object.keys(missingPatch).length > 0) {
         await this._saveBillExtraFieldsFallback(savedBill.id, missingPatch);
-        if (missingPatch.expenseType) {
-          await this._saveBillExpenseTypeFallback(savedBill.id, missingPatch.expenseType);
-        }
       }
 
       return savedBill;
     }
 
     /**
-     * Converte uma linha da tabela `bills` do Supabase (snake_case) para o modelo da aplicação (camelCase)
+     * Converte uma linha da tabela `bills` do Supabase para o modelo da aplicação
      * @private
      * @param {Object} row
      * @returns {Object}
@@ -259,22 +240,21 @@
       const location = rawLocation === 'CG' ? 'LD' : (['LD', 'REC', 'SE'].includes(rawLocation) ? rawLocation : 'LD');
 
       const rawExpenseType =
+        row.billType ??
+        row.bill_type ??
         row.expense_type ??
         row.expenseType ??
         row.type ??
         row.tipo ??
-        row.bill_type ??
         (typeof row.is_fixed === 'boolean' ? row.is_fixed : undefined);
-      const fallbackMap = this._readBillExpenseTypesMap();
       const mappedFromRow = this._normalizeExpenseType(rawExpenseType);
-      const mappedFromExtra = this._normalizeExpenseType(extra.expenseType);
-      const mappedFromFallback = row.id ? this._normalizeExpenseType(fallbackMap[String(row.id)]) : null;
+      const mappedFromExtra = this._normalizeExpenseType(extra.billType ?? extra.expenseType);
       const category = row.category ?? row.category_id ?? row.categoryId ?? extra.category ?? 'outros';
       const expenseType =
         mappedFromRow ||
         mappedFromExtra ||
-        mappedFromFallback ||
         (category === 'fixas' ? 'fixa' : 'variavel');
+      const billType = expenseType === 'fixa' ? 'F' : 'V';
 
       const dueDay = Number(row.due_day ?? row.dueDay) || (dueDate && dueDate.includes('-') ? parseInt(dueDate.split('-')[2], 10) : 1);
       const invoiceNumber = String(row.invoice_number ?? row.invoiceNumber ?? row.nf_number ?? row.nf ?? extra.invoiceNumber ?? '').trim();
@@ -291,6 +271,7 @@
         description: String(row.description || '').trim(),
         location,
         expenseType,
+        billType,
         dueDay,
         dueDate,
         invoiceNumber,
@@ -309,7 +290,8 @@
     }
 
     /**
-     * Converte um objeto bill da aplicação (camelCase) para payload da tabela `bills` no Supabase (snake_case)
+     * Converte um objeto bill da aplicação para payload da tabela `bills` no Supabase
+     * Envia diretamente o campo `billType` ('F' ou 'V')
      * @private
      * @param {Object} billData
      * @param {boolean} isPartial
@@ -323,9 +305,10 @@
         const dueDay =
           Number(billData.dueDay) ||
           (dueDate && dueDate.includes('-') ? parseInt(dueDate.split('-')[2], 10) : 1);
-        const isFixed = ['fixa', 'variavel'].includes(billData.expenseType)
-          ? billData.expenseType === 'fixa'
-          : (billData.category === 'fixas');
+        const resolvedType =
+          this._normalizeExpenseType(billData.billType ?? billData.expenseType) ||
+          (billData.category === 'fixas' ? 'fixa' : 'variavel');
+        const billTypeCode = resolvedType === 'fixa' ? 'F' : 'V';
         const finalStatus = billData.status || 'pendente';
         const finalPaymentDate =
           finalStatus === 'pago'
@@ -337,7 +320,7 @@
         return {
           description: String(billData.description || '').trim(),
           location: ['LD', 'REC', 'SE'].includes(billData.location) ? billData.location : 'LD',
-          expense_type: isFixed ? 'fixa' : 'variavel',
+          billType: billTypeCode,
           due_day: dueDay,
           due_date: dueDate,
           invoice_number: invoiceNumber,
@@ -362,8 +345,8 @@
       if (billData.location !== undefined) {
         payload.location = billData.location === 'CG' ? 'LD' : (['LD', 'REC', 'SE'].includes(billData.location) ? billData.location : 'LD');
       }
-      if (billData.expenseType !== undefined) {
-        payload.expense_type = billData.expenseType === 'fixa' ? 'fixa' : 'variavel';
+      if (billData.billType !== undefined || billData.expenseType !== undefined) {
+        payload.billType = this._toBillTypeCode(billData.billType ?? billData.expenseType);
       }
       if (billData.dueDate !== undefined) {
         const cleanDue = this._normalizeDateValue(billData.dueDate);
@@ -503,11 +486,12 @@
       const payload = { ...initialPayload };
       const triedRemaps = new Set();
       const aliasChains = {
-        expense_type: ['expenseType', 'type', 'tipo', 'bill_type', 'is_fixed'],
-        expenseType: ['type', 'tipo', 'bill_type', 'is_fixed'],
-        type: ['tipo', 'bill_type', 'is_fixed'],
-        tipo: ['bill_type', 'is_fixed'],
-        bill_type: ['is_fixed'],
+        billType: ['bill_type', 'expense_type', 'expenseType', 'type', 'tipo', 'is_fixed'],
+        bill_type: ['expense_type', 'expenseType', 'type', 'tipo', 'is_fixed'],
+        expense_type: ['expenseType', 'type', 'tipo', 'is_fixed'],
+        expenseType: ['type', 'tipo', 'is_fixed'],
+        type: ['tipo', 'is_fixed'],
+        tipo: ['is_fixed'],
         category: ['category_id', 'categoryId'],
         category_id: ['categoryId'],
         invoice_number: ['invoiceNumber', 'nf_number', 'nf'],
@@ -531,7 +515,7 @@
         const val = payload[missingCol];
         delete payload[missingCol];
 
-        // Tenta aliases conhecidos (ex: expense_type -> expenseType -> type -> tipo -> is_fixed)
+        // Tenta aliases conhecidos (ex: billType -> bill_type -> expense_type -> expenseType -> type -> is_fixed)
         const candidates = [];
         if (aliasChains[missingCol]) {
           candidates.push(...aliasChains[missingCol]);
@@ -544,7 +528,15 @@
         for (const nextKey of candidates) {
           if (!triedRemaps.has(nextKey) && !(nextKey in payload)) {
             triedRemaps.add(nextKey);
-            payload[nextKey] = nextKey === 'is_fixed' ? this._normalizeExpenseType(val) === 'fixa' : val;
+            if (nextKey === 'is_fixed') {
+              payload[nextKey] = this._normalizeExpenseType(val) === 'fixa';
+            } else if (nextKey === 'billType' || nextKey === 'bill_type') {
+              payload[nextKey] = this._toBillTypeCode(val);
+            } else if (['expense_type', 'expenseType', 'type', 'tipo'].includes(nextKey)) {
+              payload[nextKey] = this._normalizeExpenseType(val) || 'variavel';
+            } else {
+              payload[nextKey] = val;
+            }
             break;
           }
         }

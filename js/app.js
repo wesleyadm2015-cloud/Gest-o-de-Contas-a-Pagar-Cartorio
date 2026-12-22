@@ -13,15 +13,17 @@
       this.filteredBills = [];
       this.allFixedExpenses = [];
       this.allHolidays = [];
-      this.allPortalExpenses = [];
       this.portalMeta = {};
       this.portalFilters = {
         year: now.getFullYear(),
         month: now.getMonth(),
+        dateBasis: 'dueDate',
         status: 'todos',
         group: 'todos',
-        search: ''
+        search: '',
+        onlyWithMovement: false
       };
+      this.portalExpandedRubricas = new Set();
       this.activeFilters = {
         period: 'mes', // 'hoje', 'semana', 'mes', 'todos', 'personalizado'
         status: 'todos', // 'todos', 'pendente', 'pago', 'atrasado'
@@ -181,14 +183,13 @@
         }
         this._bootstrappedUserId = userId;
 
-        // Carrega configurações, períodos fechados, despesas fixas, feriados e portal extrajudicial em paralelo (nunca trava o boot)
-        const [, , loadedHolidays, , loadedFixedExpenses, loadedPortalExpenses, loadedPortalMeta] = await Promise.all([
+        // Carrega configurações, períodos fechados, despesas fixas, feriados e metadados do portal extrajudicial em paralelo (nunca trava o boot)
+        const [, , loadedHolidays, , loadedFixedExpenses, loadedPortalMeta] = await Promise.all([
           this._safeBootCall(() => window.StorageService.getCategories(), window.AppConfig.CATEGORIES || {}, 'categorias'),
           this._safeBootCall(() => window.StorageService.getHolidayParams(), window.AppConfig.HOLIDAY_PARAMS || {}, 'parâmetros de feriados'),
           this._safeBootCall(() => window.StorageService.getHolidays(), [], 'feriados'),
           this._safeBootCall(() => window.StorageService.getClosedPeriods(), {}, 'períodos fechados'),
           this._safeBootCall(() => window.StorageService.getFixedExpenses(), [], 'despesas fixas'),
-          this._safeBootCall(() => window.StorageService.getPortalExpenses(), [], 'portal extrajudicial'),
           this._safeBootCall(() => window.StorageService.getPortalMeta(), {}, 'conferência portal extrajudicial'),
           this._safeBootCall(() => window.StorageService.loadBillExpenseTypesFallback(), {}, 'classificação F/V')
         ]);
@@ -198,7 +199,6 @@
           window.AppConfig.utils.setHolidaysCache(this.allHolidays);
         }
         this.allFixedExpenses = Array.isArray(loadedFixedExpenses) ? loadedFixedExpenses : [];
-        this.allPortalExpenses = Array.isArray(loadedPortalExpenses) ? loadedPortalExpenses : [];
         this.portalMeta = (loadedPortalMeta && typeof loadedPortalMeta === 'object') ? loadedPortalMeta : {};
 
         const expBadgeBoot = document.getElementById('sidebar-count-expense-manager');
@@ -373,13 +373,11 @@
             if (this.activeTab === 'feriados') {
               window.UIManager.renderHolidayParams(params);
             }
-            const [, portalExpenses, portalMeta] = await Promise.all([
+            const [, portalMeta] = await Promise.all([
               window.StorageService.getBudgetSettings(),
-              window.StorageService.getPortalExpenses(),
               window.StorageService.getPortalMeta(),
               window.StorageService.loadBillExpenseTypesFallback()
             ]);
-            this.allPortalExpenses = Array.isArray(portalExpenses) ? portalExpenses : [];
             this.portalMeta = (portalMeta && typeof portalMeta === 'object') ? portalMeta : {};
             this._updatePortalSidebarBadge();
             if (this.activeTab === 'portal-extrajudicial') {
@@ -408,8 +406,8 @@
       this.filteredBills = [];
       this.allFixedExpenses = [];
       this.allHolidays = [];
-      this.allPortalExpenses = [];
       this.portalMeta = {};
+      this.portalExpandedRubricas = new Set();
       this.allUsers = [];
       this.userFilters = { search: '', role: 'todos', status: 'todos' };
     }
@@ -763,8 +761,12 @@
       this.updateReportSelectedMonthView();
       this.updateCategoryReportPreview();
 
-      // 6. Atualiza dados da Sidebar Lateral Esquerda
+      // 6. Atualiza dados da Sidebar Lateral Esquerda e Apuração do Portal Extrajudicial
       window.UIManager.updateSidebarBadges(this.allBills);
+      this._updatePortalSidebarBadge();
+      if (this.activeTab === 'portal-extrajudicial') {
+        this.renderPortalExtrajudicialView();
+      }
 
       // 7. Atualiza popover de notificações
       this.renderNotificationPopover();
@@ -911,20 +913,26 @@
         this.activeSidebarId = 'sidebar-btn-portal-extrajudicial';
         const mSel = document.getElementById('portal-filter-month');
         const ySel = document.getElementById('portal-filter-year');
+        const bSel = document.getElementById('portal-filter-date-basis');
+        const stSel = document.getElementById('portal-filter-status');
+        const gSel = document.getElementById('portal-filter-group');
+        const onlyMovChk = document.getElementById('portal-only-with-movement');
         if (mSel) mSel.value = String(this.portalFilters.month);
         if (ySel) ySel.value = String(this.portalFilters.year);
+        if (bSel) bSel.value = this.portalFilters.dateBasis || 'dueDate';
+        if (stSel) stSel.value = this.portalFilters.status || 'todos';
+        if (gSel) gSel.value = this.portalFilters.group || 'todos';
+        if (onlyMovChk) onlyMovChk.checked = Boolean(this.portalFilters.onlyWithMovement);
+
+        this._syncPortalReportDateRange(false);
         window.UIManager.populatePortalRubricaSelect();
         this.renderPortalExtrajudicialView();
-        Promise.all([
-          window.StorageService.getPortalExpenses(),
-          window.StorageService.getPortalMeta()
-        ])
-          .then(([entries, meta]) => {
-            this.allPortalExpenses = Array.isArray(entries) ? entries : [];
+        window.StorageService.getPortalMeta()
+          .then((meta) => {
             this.portalMeta = (meta && typeof meta === 'object') ? meta : {};
             this.renderPortalExtrajudicialView();
           })
-          .catch((err) => console.warn('Aviso ao sincronizar Portal Extrajudicial:', err));
+          .catch((err) => console.warn('Aviso ao sincronizar conferência do Portal Extrajudicial:', err));
       }
 
       // 5. Atualiza o destaque do botão ativo na Sidebar
@@ -2574,11 +2582,6 @@
             return;
           }
           // Modais secundários / de topo primeiro
-          const portalModal = document.getElementById('portal-expense-modal');
-          if (portalModal && !portalModal.classList.contains('hidden')) {
-            window.UIManager.closePortalExpenseModal();
-            return;
-          }
           const recModal = document.getElementById('recurring-bill-modal');
           if (recModal && !recModal.classList.contains('hidden')) {
             window.UIManager.closeRecurringForm();
@@ -3414,7 +3417,7 @@
       });
 
       // =========================================================================
-      // EVENTOS: 5. PORTAL EXTRAJUDICIAL — TJSP (GERENCIADOR DE DESPESAS CGJ-SP)
+      // EVENTOS: 5. PORTAL EXTRAJUDICIAL — TJSP (APURAÇÃO MENSAL & RELATÓRIOS)
       // =========================================================================
       document.getElementById('sidebar-btn-portal-extrajudicial')?.addEventListener('click', () => {
         this.switchTab('portal-extrajudicial');
@@ -3422,23 +3425,25 @@
 
       document.querySelectorAll('.tab-portal-btn').forEach((btn) => {
         btn.addEventListener('click', (e) => {
-          const tab = e.currentTarget.dataset.tab || 'entries';
+          const tab = e.currentTarget.dataset.tab || 'monthly';
           window.UIManager.switchPortalTab(tab);
         });
       });
 
       document.getElementById('portal-filter-month')?.addEventListener('change', (e) => {
         this.portalFilters.month = parseInt(e.target.value, 10);
+        this._syncPortalReportDateRange(true);
         this.renderPortalExtrajudicialView();
       });
 
       document.getElementById('portal-filter-year')?.addEventListener('change', (e) => {
         this.portalFilters.year = parseInt(e.target.value, 10);
+        this._syncPortalReportDateRange(true);
         this.renderPortalExtrajudicialView();
       });
 
-      document.getElementById('portal-filter-group')?.addEventListener('change', (e) => {
-        this.portalFilters.group = e.target.value || 'todos';
+      document.getElementById('portal-filter-date-basis')?.addEventListener('change', (e) => {
+        this.portalFilters.dateBasis = e.target.value === 'paymentDate' ? 'paymentDate' : 'dueDate';
         this.renderPortalExtrajudicialView();
       });
 
@@ -3447,371 +3452,307 @@
         this.renderPortalExtrajudicialView();
       });
 
+      document.getElementById('portal-filter-group')?.addEventListener('change', (e) => {
+        this.portalFilters.group = e.target.value || 'todos';
+        this.renderPortalExtrajudicialView();
+      });
+
       document.getElementById('portal-search-input')?.addEventListener('input', (e) => {
         this.portalFilters.search = e.target.value || '';
         this.renderPortalExtrajudicialView();
       });
 
-      // Abrir / Fechar Modal de Nova ou Editar Despesa do Portal Extrajudicial
-      document.getElementById('btn-open-portal-expense-modal')?.addEventListener('click', () => {
-        const periodKey = window.StorageService.getPeriodKey(this.portalFilters.year, this.portalFilters.month);
-        window.UIManager.openPortalExpenseModal(null, periodKey);
-      });
-
-      document.getElementById('btn-close-portal-modal')?.addEventListener('click', () => {
-        window.UIManager.closePortalExpenseModal();
-      });
-      document.getElementById('btn-cancel-portal-modal')?.addEventListener('click', () => {
-        window.UIManager.closePortalExpenseModal();
-      });
-      document.getElementById('portal-expense-modal')?.addEventListener('click', (e) => {
-        if (e.target.id === 'portal-expense-modal') {
-          window.UIManager.closePortalExpenseModal();
-        }
-      });
-
-      // Sugestão inteligente de rubrica TJSP ao digitar descrição de nova despesa
-      document.getElementById('portal-expense-description')?.addEventListener('blur', (e) => {
-        const isNew = !document.getElementById('portal-expense-id')?.value;
-        const desc = e.target.value.trim();
-        if (isNew && desc && typeof window.AppConfig.suggestPortalRubrica === 'function') {
-          const suggested = window.AppConfig.suggestPortalRubrica(desc);
-          const rubricaSelect = document.getElementById('portal-expense-rubrica');
-          if (rubricaSelect && suggested) {
-            rubricaSelect.value = suggested;
-          }
-        }
-      });
-
-      // Salvar Despesa do Portal Extrajudicial
-      document.getElementById('portal-expense-form')?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const id = document.getElementById('portal-expense-id')?.value.trim() || '';
-        const sourceBillId = document.getElementById('portal-expense-source-bill-id')?.value.trim() || null;
-        const description = document.getElementById('portal-expense-description')?.value.trim() || '';
-        const supplier = document.getElementById('portal-expense-supplier')?.value.trim() || '';
-        const amount = parseFloat(document.getElementById('portal-expense-amount')?.value) || 0;
-        const rubricaId = document.getElementById('portal-expense-rubrica')?.value || '2.05';
-        const expenseDate = document.getElementById('portal-expense-date')?.value || window.AppConfig.utils.toISODateString();
-        const portalStatus = document.getElementById('portal-expense-status')?.value || 'pendente';
-        const documentType = document.getElementById('portal-expense-doc-type')?.value || 'NF-e';
-        const invoiceNumber = document.getElementById('portal-expense-invoice')?.value.trim() || '';
-        const notes = document.getElementById('portal-expense-notes')?.value.trim() || '';
-
-        if (!description || amount <= 0) {
-          window.UIManager.showToast('Informe uma descrição e um valor válido maior que zero.', 'warning');
-          return;
-        }
-
-        const competence = window.StorageService.getPeriodKey(expenseDate) || window.StorageService.getPeriodKey(this.portalFilters.year, this.portalFilters.month);
-        const submitBtn = document.getElementById('btn-save-portal-expense');
-        window.UIManager.setButtonLoading(submitBtn, true, 'Salvando...');
-        try {
-          this._markLocalMutation('app_settings');
-          const saved = await window.StorageService.savePortalExpense({
-            id,
-            sourceBillId,
-            competence,
-            expenseDate,
-            description,
-            supplier,
-            rubricaId,
-            amount,
-            documentType,
-            invoiceNumber,
-            portalStatus,
-            notes
-          });
-
-          const idx = this.allPortalExpenses.findIndex((i) => String(i.id) === String(saved.id));
-          if (idx !== -1) this.allPortalExpenses[idx] = saved;
-          else this.allPortalExpenses.unshift(saved);
-
-          window.UIManager.closePortalExpenseModal();
-          this.renderPortalExtrajudicialView();
-          window.UIManager.showToast(
-            id ? `Despesa "${description}" atualizada no Portal Extrajudicial!` : `Despesa "${description}" incluída no controle do Portal TJSP!`,
-            'success'
-          );
-        } catch (err) {
-          console.error('Erro ao salvar despesa do Portal Extrajudicial:', err);
-          window.UIManager.showToast(err?.message || 'Erro ao salvar despesa do Portal Extrajudicial.', 'error', 5500);
-        } finally {
-          window.UIManager.setButtonLoading(submitBtn, false);
-        }
-      });
-
-      // Ações na Tabela do Portal Extrajudicial (Editar / Excluir Otimista)
-      document.getElementById('portal-expenses-table-body')?.addEventListener('click', async (e) => {
-        const editBtn = e.target.closest('.btn-edit-portal-expense');
-        const deleteBtn = e.target.closest('.btn-delete-portal-expense');
-
-        if (editBtn) {
-          const id = editBtn.dataset.portalId;
-          const entry = (this.allPortalExpenses || []).find((i) => String(i.id) === String(id));
-          if (entry) {
-            window.UIManager.openPortalExpenseModal(entry, entry.competence);
-          }
-          return;
-        }
-
-        if (deleteBtn) {
-          const id = deleteBtn.dataset.portalId;
-          const desc = deleteBtn.dataset.portalDesc || 'esta despesa';
-          if (confirm(`Deseja remover "${desc}" do controle do Portal Extrajudicial?`)) {
-            const prevList = [...(this.allPortalExpenses || [])];
-            this.allPortalExpenses = this.allPortalExpenses.filter((i) => String(i.id) !== String(id));
-            this.renderPortalExtrajudicialView();
-            this._markLocalMutation('app_settings');
-
-            try {
-              await window.StorageService.deletePortalExpense(id);
-              window.UIManager.showToast(`Despesa "${desc}" removida do Portal Extrajudicial.`, 'info');
-            } catch (err) {
-              console.error('Erro ao excluir despesa do Portal Extrajudicial (revertendo):', err);
-              this.allPortalExpenses = prevList;
-              this.renderPortalExtrajudicialView();
-              window.UIManager.showToast(err?.message || 'Erro ao remover despesa. Alteração revertida.', 'error', 5500);
-            }
-          }
-        }
-      });
-
-      // Mudança inline de Status no Portal TJSP (Atualização Otimista)
-      document.getElementById('portal-expenses-table-body')?.addEventListener('change', async (e) => {
-        const select = e.target.closest('.select-portal-inline-status');
-        if (!select) return;
-        const id = select.dataset.portalId;
-        const nextStatus = select.value;
-        const idx = this.allPortalExpenses.findIndex((i) => String(i.id) === String(id));
-        if (idx === -1) return;
-
-        const prevEntry = { ...this.allPortalExpenses[idx] };
-        this.allPortalExpenses[idx] = { ...prevEntry, portalStatus: nextStatus };
+      document.getElementById('portal-only-with-movement')?.addEventListener('change', (e) => {
+        this.portalFilters.onlyWithMovement = Boolean(e.target.checked);
         this.renderPortalExtrajudicialView();
-        this._markLocalMutation('app_settings');
-
-        try {
-          const updated = await window.StorageService.updatePortalExpense(id, { portalStatus: nextStatus });
-          this.allPortalExpenses[idx] = updated;
-          const stLabel = window.AppConfig.PORTAL_TJSP_STATUSES?.[nextStatus]?.label || nextStatus;
-          window.UIManager.showToast(`"${prevEntry.description}" marcada como ${stLabel}.`, 'success', 2500);
-        } catch (err) {
-          console.error('Erro ao alterar status no Portal Extrajudicial (revertendo):', err);
-          this.allPortalExpenses[idx] = prevEntry;
-          this.renderPortalExtrajudicialView();
-          window.UIManager.showToast(err?.message || 'Erro ao atualizar status. Alteração revertida.', 'error', 5500);
-        }
       });
 
-      // Marcar todas as pendentes da competência como Lançadas no Portal TJSP
-      document.getElementById('btn-mark-all-portal-launched')?.addEventListener('click', async (e) => {
-        const btn = e.currentTarget;
-        const periodKey = window.StorageService.getPeriodKey(this.portalFilters.year, this.portalFilters.month);
-        const pending = (this.allPortalExpenses || []).filter(
-          (i) => i.competence === periodKey && (i.portalStatus || 'pendente') === 'pendente'
-        );
-        if (pending.length === 0) {
-          window.UIManager.showToast('Não há despesas pendentes de lançamento nesta competência.', 'info');
-          return;
-        }
-        if (!confirm(`Marcar todas as ${pending.length} despesa(s) pendente(s) de ${window.StorageService.formatPeriodLabel(periodKey)} como "Lançado no Portal TJSP"?`)) {
-          return;
-        }
-
-        const todayISO = window.AppConfig.utils.toISODateString();
-        const prevList = this.allPortalExpenses.map((i) => ({ ...i }));
-        this.allPortalExpenses = this.allPortalExpenses.map((i) =>
-          i.competence === periodKey && (i.portalStatus || 'pendente') === 'pendente'
-            ? { ...i, portalStatus: 'lancado', launchedAt: todayISO, updatedAt: new Date().toISOString() }
-            : i
-        );
-        this.renderPortalExtrajudicialView();
-        window.UIManager.setButtonLoading(btn, true, 'Salvando...');
-        try {
-          this._markLocalMutation('app_settings');
-          await window.StorageService._persistPortalExpenses(this.allPortalExpenses);
-          window.UIManager.showToast(`${pending.length} despesa(s) marcada(s) como Lançada(s) no Portal TJSP!`, 'success');
-        } catch (err) {
-          console.error('Erro ao atualizar em lote Portal TJSP:', err);
-          this.allPortalExpenses = prevList;
-          this.renderPortalExtrajudicialView();
-          window.UIManager.showToast(err?.message || 'Erro ao salvar atualização em lote.', 'error', 5500);
-        } finally {
-          window.UIManager.setButtonLoading(btn, false);
-        }
-      });
-
-      // Importar Contas a Pagar da Competência para o Portal Extrajudicial
-      document.getElementById('btn-import-bills-to-portal')?.addEventListener('click', async (e) => {
-        const btn = e.currentTarget;
-        const year = Number(this.portalFilters.year);
-        const month = Number(this.portalFilters.month);
-        const periodKey = window.StorageService.getPeriodKey(year, month);
-        const scope = document.getElementById('portal-import-scope')?.value || 'LD';
-
-        const monthBills = window.BillService.getMonthBills(this.allBills || [], year, month).filter((b) => {
-          if (scope === 'LD') {
-            const loc = b.location === 'CG' ? 'LD' : (b.location || 'LD');
-            return loc === 'LD';
-          }
-          return true;
-        });
-
-        if (monthBills.length === 0) {
-          window.UIManager.showToast(
-            `Nenhuma conta encontrada em ${window.StorageService.formatPeriodLabel(periodKey)} (${scope === 'LD' ? 'Livro Diário - LD' : 'Todas as unidades'}).`,
-            'warning'
-          );
-          return;
-        }
-
-        const existingPeriod = (this.allPortalExpenses || []).filter((i) => i.competence === periodKey);
-        const toImport = [];
-
-        monthBills.forEach((b) => {
-          const alreadyExists = existingPeriod.some((ex) =>
-            (ex.sourceBillId && String(ex.sourceBillId) === String(b.id)) ||
-            (
-              String(ex.description || '').trim().toLowerCase() === String(b.description || '').trim().toLowerCase() &&
-              Number(ex.amount) === Number(b.amount) &&
-              String(ex.expenseDate || '') === String(b.paymentDate || b.dueDate || '')
-            )
-          );
-          if (!alreadyExists) {
-            const catLabel = b.categoryMeta?.name || b.categoryMeta?.label || b.category || '';
-            const suggestedRubrica = b.portalRubrica
-              || (typeof window.AppConfig.suggestPortalRubrica === 'function'
-                ? window.AppConfig.suggestPortalRubrica(b.description, catLabel)
-                : '2.05');
-
-            toImport.push({
-              competence: periodKey,
-              expenseDate: b.paymentDate || b.dueDate,
-              description: b.description,
-              supplier: '',
-              rubricaId: suggestedRubrica,
-              amount: Number(b.amount) || 0,
-              invoiceNumber: b.invoiceNumber || b.documentNumber || '',
-              documentType: b.invoiceNumber ? 'NF-e' : (b.documentNumber ? 'Fatura' : 'NF-e'),
-              sourceBillId: b.id,
-              location: b.location === 'CG' ? 'LD' : (b.location || 'LD'),
-              notes: b.notes || ''
-            });
-          }
-        });
-
-        if (toImport.length === 0) {
-          window.UIManager.showToast(
-            `Todas as ${monthBills.length} despesa(s) desta competência já foram importadas para o Portal Extrajudicial.`,
-            'info'
-          );
-          return;
-        }
-
-        window.UIManager.setButtonLoading(btn, true, 'Importando...');
-        try {
-          this._markLocalMutation('app_settings');
-          const { added, all } = await window.StorageService.bulkAddPortalExpenses(toImport);
-          this.allPortalExpenses = all;
-          this.renderPortalExtrajudicialView();
-          window.UIManager.showToast(
-            `${added.length} despesa(s) importada(s) com sugestão automática de rubrica TJSP! Revise e confirme o lançamento no Portal.`,
-            'success',
-            5000
-          );
-        } catch (err) {
-          console.error('Erro ao importar despesas para Portal Extrajudicial:', err);
-          window.UIManager.showToast(err?.message || 'Erro ao importar despesas do mês.', 'error', 5500);
-        } finally {
-          window.UIManager.setButtonLoading(btn, false);
-        }
-      });
-
-      // Copiar Valor Individual de Rubrica para Digitação Rápida no Portal TJSP
-      document.getElementById('portal-rubrica-summary-body')?.addEventListener('click', async (e) => {
+      // Ações na Tabela de Apuração Mensal Individualizada por Conta (Copiar Valor / Detalhar / Extrair Relatório Individual)
+      document.getElementById('portal-monthly-accounts-body')?.addEventListener('click', async (e) => {
         const copyBtn = e.target.closest('.btn-copy-rubrica-value');
-        if (!copyBtn) return;
-        const val = copyBtn.dataset.copyVal || '';
-        const label = copyBtn.dataset.rubricaLabel || 'Rubrica';
-        const ok = await window.ExportService.copyToClipboard(val);
-        if (ok) {
-          window.UIManager.showToast(`Valor ${val} copiado (${label})! Cole direto no Portal TJSP.`, 'success', 2500);
+        if (copyBtn) {
+          const val = copyBtn.dataset.copyVal || '';
+          const label = copyBtn.dataset.rubricaLabel || 'Conta do Portal';
+          const ok = await window.ExportService.copyToClipboard(val);
+          if (ok) {
+            window.UIManager.showToast(`Valor ${val} copiado (${label})! Cole direto no Portal TJSP.`, 'success', 2500);
+          }
+          return;
+        }
+
+        const toggleBtn = e.target.closest('.btn-toggle-portal-rubrica-detail');
+        if (toggleBtn) {
+          const rubricaId = toggleBtn.dataset.rubricaId;
+          if (!rubricaId) return;
+          if (this.portalExpandedRubricas.has(rubricaId)) {
+            this.portalExpandedRubricas.delete(rubricaId);
+          } else {
+            this.portalExpandedRubricas.add(rubricaId);
+          }
+          this.renderPortalExtrajudicialView();
+          return;
+        }
+
+        const reportBtn = e.target.closest('.btn-extract-portal-rubrica-report');
+        if (reportBtn) {
+          const rubricaId = reportBtn.dataset.rubricaId || 'todas';
+          const { startDate, endDate } = this._getPortalCompetenceDateBounds(this.portalFilters.year, this.portalFilters.month);
+          const reportRubricaSel = document.getElementById('portal-report-rubrica');
+          const reportStartInput = document.getElementById('portal-report-start');
+          const reportEndInput = document.getElementById('portal-report-end');
+          const reportStatusSel = document.getElementById('portal-report-status');
+          if (reportRubricaSel) reportRubricaSel.value = rubricaId;
+          if (reportStartInput) reportStartInput.value = startDate;
+          if (reportEndInput) reportEndInput.value = endDate;
+          if (reportStatusSel) reportStatusSel.value = this.portalFilters.status || 'todos';
+
+          this._openPortalAccountReport({
+            rubricaId,
+            startDate,
+            endDate,
+            status: this.portalFilters.status || 'todos',
+            dateBasis: this.portalFilters.dateBasis || 'dueDate'
+          });
         }
       });
 
-      // Copiar Resumo Consolidado por Rubrica TJSP
-      document.getElementById('btn-copy-portal-summary')?.addEventListener('click', async () => {
-        const periodKey = window.StorageService.getPeriodKey(this.portalFilters.year, this.portalFilters.month);
-        const periodLabel = window.StorageService.formatPeriodLabel(periodKey);
-        const periodEntries = (this.allPortalExpenses || []).filter((i) => i.competence === periodKey);
-        if (periodEntries.length === 0) {
-          window.UIManager.showToast('Nenhuma despesa cadastrada nesta competência para copiar.', 'warning');
+      // Extrair Relatório / PDF de Período Personalizado por Conta do Portal
+      document.getElementById('btn-generate-portal-account-report')?.addEventListener('click', () => {
+        const rubricaId = document.getElementById('portal-report-rubrica')?.value || 'todas';
+        const startDate = document.getElementById('portal-report-start')?.value || '';
+        const endDate = document.getElementById('portal-report-end')?.value || '';
+        const status = document.getElementById('portal-report-status')?.value || 'todos';
+
+        if (!startDate || !endDate) {
+          window.UIManager.showToast('Informe a Data Inicial e a Data Final do período desejado.', 'warning');
+          if (!startDate) document.getElementById('portal-report-start')?.focus();
+          else document.getElementById('portal-report-end')?.focus();
           return;
         }
-        const grouped = window.BillService.groupPortalExpensesByRubrica(periodEntries);
-        const format = window.AppConfig.utils.formatBRL;
-        const total = grouped.reduce((s, g) => s + g.total, 0);
-        const lines = [
-          `PORTAL EXTRAJUDICIAL TJSP — RESUMO POR RUBRICA (${periodLabel})`,
-          `2º Oficial de Imóveis, Títulos e Documentos e Civil de PJ — São José dos Campos`,
-          `------------------------------------------------------------`,
-          ...grouped.map((g) => `${g.rubricaLabel}: ${format(g.total)} (${g.count} lançamento(s))`),
-          `------------------------------------------------------------`,
-          `TOTAL GERAL DE DESPESAS: ${format(total)} (${periodEntries.length} lançamento(s))`
-        ];
-        const ok = await window.ExportService.copyToClipboard(lines.join('\n'));
-        if (ok) {
-          window.UIManager.showToast('Resumo por rubrica TJSP copiado para a área de transferência!', 'success');
-        } else {
-          window.UIManager.showToast('Não foi possível copiar o resumo.', 'error');
+        if (startDate > endDate) {
+          window.UIManager.showToast('A Data Inicial não pode ser superior à Data Final.', 'warning');
+          return;
         }
+
+        this._openPortalAccountReport({
+          rubricaId,
+          startDate,
+          endDate,
+          status,
+          dateBasis: this.portalFilters.dateBasis || 'dueDate'
+        });
       });
 
-      // Exportar CSV (Balancete TJSP)
-      document.getElementById('btn-export-portal-csv')?.addEventListener('click', () => {
-        const periodKey = window.StorageService.getPeriodKey(this.portalFilters.year, this.portalFilters.month);
-        const periodEntries = (this.allPortalExpenses || []).filter((i) => i.competence === periodKey);
-        if (periodEntries.length === 0) {
-          window.UIManager.showToast('Nenhuma despesa nesta competência para exportar.', 'warning');
+      // Exportar CSV do Relatório por Período de Conta Individual do Portal
+      document.getElementById('btn-export-portal-account-csv')?.addEventListener('click', () => {
+        const rubricaId = document.getElementById('portal-report-rubrica')?.value || 'todas';
+        const startDate = document.getElementById('portal-report-start')?.value || '';
+        const endDate = document.getElementById('portal-report-end')?.value || '';
+        const status = document.getElementById('portal-report-status')?.value || 'todos';
+
+        if (!startDate || !endDate) {
+          window.UIManager.showToast('Informe a Data Inicial e a Data Final para exportar o CSV.', 'warning');
           return;
         }
-        const rubricas = window.AppConfig.PORTAL_TJSP_RUBRICAS || [];
-        const groups = window.AppConfig.PORTAL_TJSP_GROUPS || {};
-        const statuses = window.AppConfig.PORTAL_TJSP_STATUSES || {};
-        const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        if (startDate > endDate) {
+          window.UIManager.showToast('A Data Inicial não pode ser superior à Data Final.', 'warning');
+          return;
+        }
 
-        const headers = ['Competência', 'Data', 'Grupo TJSP', 'Rubrica TJSP', 'Descrição', 'Fornecedor', 'Tipo Doc', 'NF / Documento', 'Valor (R$)', 'Status Portal TJSP', 'Observações'];
-        const rows = periodEntries.map((item) => {
-          const rMeta = rubricas.find((r) => r.id === item.rubricaId);
-          const gMeta = rMeta ? groups[rMeta.group] : null;
-          const stMeta = statuses[item.portalStatus || 'pendente'];
-          return [
-            esc(item.competence),
-            esc(item.expenseDate ? window.AppConfig.utils.formatDate(item.expenseDate) : ''),
-            esc(gMeta?.label || ''),
-            esc(rMeta?.label || item.rubricaId),
-            esc(item.description),
-            esc(item.supplier || ''),
-            esc(item.documentType || ''),
-            esc(item.invoiceNumber || ''),
-            esc((Number(item.amount) || 0).toFixed(2).replace('.', ',')),
-            esc(stMeta?.label || item.portalStatus),
-            esc(item.notes || '')
-          ].join(';');
+        const matchingBills = window.BillService.getBillsForPortalAccountReport(this.allBills || [], {
+          rubricaId,
+          startDate,
+          endDate,
+          status,
+          dateBasis: this.portalFilters.dateBasis || 'dueDate'
         });
 
+        if (matchingBills.length === 0) {
+          window.UIManager.showToast('Nenhuma despesa vinculada ao Portal Extrajudicial encontrada neste período.', 'info');
+          return;
+        }
+
+        const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const headers = [
+          'Conta / Rubrica TJSP',
+          'Grupo TJSP',
+          'Vencimento',
+          'Data de Pagamento',
+          'Descrição',
+          'Local',
+          'F/V',
+          'NF / Documento',
+          'Situação',
+          'Valor (R$)',
+          'Observações'
+        ];
+        const rows = matchingBills.map((b) => [
+          esc(b.portalRubricaLabel || b.portalRubrica || ''),
+          esc(b.portalGroupLabel || ''),
+          esc(b.dueDate ? window.AppConfig.utils.formatDate(b.dueDate) : ''),
+          esc(b.paymentDate ? window.AppConfig.utils.formatDate(b.paymentDate) : ''),
+          esc(b.description || ''),
+          esc(b.location || 'LD'),
+          esc(b.billType || (b.expenseType === 'variavel' ? 'V' : 'F')),
+          esc(b.invoiceNumber || b.documentNumber || ''),
+          esc(b.effectiveStatus === 'pago' ? 'Pago' : 'Aguardando Pagamento'),
+          esc((Number(b.amount) || 0).toFixed(2).replace('.', ',')),
+          esc(b.notes || '')
+        ].join(';'));
+
+        const total = matchingBills.reduce((s, b) => s + (Number(b.amount) || 0), 0);
+        rows.push([
+          esc('TOTAL DO PERÍODO'),
+          esc(''),
+          esc(`${window.AppConfig.utils.formatDate(startDate)} a ${window.AppConfig.utils.formatDate(endDate)}`),
+          esc(''),
+          esc(`${matchingBills.length} lançamento(s)`),
+          esc(''),
+          esc(''),
+          esc(''),
+          esc(''),
+          esc(total.toFixed(2).replace('.', ',')),
+          esc('')
+        ].join(';'));
+
+        const safeSlug = String(rubricaId === 'todas' ? 'todas_contas' : rubricaId).replace(/[^a-zA-Z0-9_-]/g, '_');
         const csvContent = '\uFEFF' + [headers.map(esc).join(';'), ...rows].join('\r\n');
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `portal_extrajudicial_tjsp_${periodKey}.csv`;
+        a.download = `portal_extrajudicial_${safeSlug}_${startDate}_a_${endDate}.csv`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-        window.UIManager.showToast(`Planilha CSV do Portal TJSP (${periodKey}) baixada com sucesso!`, 'success');
+        window.UIManager.showToast(`Relatório CSV do período (${matchingBills.length} lançamento(s)) baixado com sucesso!`, 'success');
+      });
+
+      // Copiar Fechamento Mensal Consolidado por Conta do Portal TJSP
+      document.getElementById('btn-copy-portal-summary')?.addEventListener('click', async () => {
+        const apuration = window.BillService.getPortalMonthlyApuration(
+          this.allBills || [],
+          this.portalFilters.year,
+          this.portalFilters.month,
+          this.portalFilters
+        );
+        const activeRows = (apuration.allRows || []).filter((r) => r.count > 0);
+        if (activeRows.length === 0) {
+          window.UIManager.showToast('Nenhuma conta do Portal Extrajudicial possui valor apurado nesta competência.', 'warning');
+          return;
+        }
+        const periodLabel = window.StorageService.formatPeriodLabel(apuration.periodKey);
+        const basisLabel = this.portalFilters.dateBasis === 'paymentDate' ? 'Data de Pagamento (Caixa)' : 'Vencimento (Competência)';
+        const format = window.AppConfig.utils.formatBRL;
+        const lines = [
+          `PORTAL EXTRAJUDICIAL TJSP — APURAÇÃO MENSAL POR CONTA (${periodLabel})`,
+          `2º Oficial de Imóveis, Títulos e Documentos e Civil de PJ — São José dos Campos`,
+          `Critério: ${basisLabel}`,
+          `------------------------------------------------------------`,
+          ...activeRows.map((r) => `${r.rubricaLabel}: ${format(r.total)} (${r.count} lançamento(s) | Pago: ${format(r.paidTotal)} | A Pagar: ${format(r.pendingTotal)})`),
+          `------------------------------------------------------------`,
+          `TOTAL APURADO NO MÊS: ${format(apuration.kpis.totalAmount)} (${apuration.kpis.totalCount} lançamento(s) em ${activeRows.length} conta(s))`
+        ];
+        const ok = await window.ExportService.copyToClipboard(lines.join('\n'));
+        if (ok) {
+          window.UIManager.showToast('Fechamento mensal por conta do Portal TJSP copiado!', 'success');
+        } else {
+          window.UIManager.showToast('Não foi possível copiar o fechamento mensal.', 'error');
+        }
+      });
+
+      // Exportar Apuração Mensal por Conta (CSV)
+      document.getElementById('btn-export-portal-csv')?.addEventListener('click', () => {
+        const apuration = window.BillService.getPortalMonthlyApuration(
+          this.allBills || [],
+          this.portalFilters.year,
+          this.portalFilters.month,
+          this.portalFilters
+        );
+        const rowsData = apuration.rows || [];
+        if (rowsData.length === 0) {
+          window.UIManager.showToast('Nenhuma conta disponível para exportar com os filtros atuais.', 'warning');
+          return;
+        }
+        const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const headers = ['Competência', 'Grupo TJSP', 'Código', 'Conta / Categoria Portal TJSP', 'Qtd Lançamentos', 'Pago (R$)', 'A Pagar (R$)', 'Valor Apurado no Mês (R$)'];
+        const csvRows = rowsData.map((r) => [
+          esc(apuration.periodKey),
+          esc(r.groupLabel),
+          esc(r.rubricaId),
+          esc(r.rubricaLabel),
+          esc(r.count),
+          esc(r.paidTotal.toFixed(2).replace('.', ',')),
+          esc(r.pendingTotal.toFixed(2).replace('.', ',')),
+          esc(r.total.toFixed(2).replace('.', ','))
+        ].join(';'));
+
+        const sumPaid = rowsData.reduce((s, r) => s + r.paidTotal, 0);
+        const sumPending = rowsData.reduce((s, r) => s + r.pendingTotal, 0);
+        const sumTotal = rowsData.reduce((s, r) => s + r.total, 0);
+        const sumCount = rowsData.reduce((s, r) => s + r.count, 0);
+        csvRows.push([
+          esc(apuration.periodKey),
+          esc('TOTAL GERAL'),
+          esc(''),
+          esc('TOTAL APURADO NO MÊS'),
+          esc(sumCount),
+          esc(sumPaid.toFixed(2).replace('.', ',')),
+          esc(sumPending.toFixed(2).replace('.', ',')),
+          esc(sumTotal.toFixed(2).replace('.', ','))
+        ].join(';'));
+
+        const csvContent = '\uFEFF' + [headers.map(esc).join(';'), ...csvRows].join('\r\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `portal_extrajudicial_apuracao_${apuration.periodKey}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        window.UIManager.showToast(`Apuração mensal (${apuration.periodKey}) exportada em CSV!`, 'success');
+      });
+
+      // Exportar Controle Anual Comparativo (Jan a Dez) por Conta (CSV)
+      document.getElementById('btn-export-portal-annual-csv')?.addEventListener('click', () => {
+        const year = Number(this.portalFilters.year);
+        const annual = window.BillService.getPortalAnnualMatrix(this.allBills || [], year, this.portalFilters);
+        if (!annual.rows || annual.rows.length === 0) {
+          window.UIManager.showToast(`Nenhuma conta encontrada para exportar no ano de ${year}.`, 'warning');
+          return;
+        }
+        const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const fmtNum = (n) => (Number(n) || 0).toFixed(2).replace('.', ',');
+        const headers = ['Ano', 'Código', 'Conta / Categoria Portal TJSP', 'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez', `Total ${year}`];
+        const csvRows = annual.rows.map((r) => [
+          esc(year),
+          esc(r.rubricaId),
+          esc(r.rubricaLabel),
+          ...r.months.map((v) => esc(fmtNum(v))),
+          esc(fmtNum(r.annualTotal))
+        ].join(';'));
+        csvRows.push([
+          esc(year),
+          esc(''),
+          esc(`TOTAL MENSAL (${year})`),
+          ...annual.monthTotals.map((v) => esc(fmtNum(v))),
+          esc(fmtNum(annual.grandTotal))
+        ].join(';'));
+
+        const csvContent = '\uFEFF' + [headers.map(esc).join(';'), ...csvRows].join('\r\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `portal_extrajudicial_controle_anual_${year}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        window.UIManager.showToast(`Controle anual (Jan–Dez ${year}) exportado em CSV!`, 'success');
       });
 
       // Salvar Checklist & Protocolo da Competência
@@ -3878,31 +3819,118 @@
     }
 
     /**
-     * Atualiza o badge do botão Portal Extrajudicial na Sidebar
+     * Calcula o primeiro e último dia ISO (YYYY-MM-DD) da competência selecionada no Portal Extrajudicial
      */
-    _updatePortalSidebarBadge() {
-      const badge = document.getElementById('sidebar-count-portal-extrajudicial');
-      if (!badge || !window.StorageService) return;
-      const periodKey = window.StorageService.getPeriodKey(this.portalFilters.year, this.portalFilters.month);
-      const count = (this.allPortalExpenses || []).filter((i) => i.competence === periodKey).length;
-      badge.textContent = String(count);
+    _getPortalCompetenceDateBounds(year, monthIndex) {
+      const y = Number(year);
+      const m = Number(monthIndex);
+      const pad = (n) => String(n).padStart(2, '0');
+      const lastDay = new Date(y, m + 1, 0).getDate();
+      return {
+        startDate: `${y}-${pad(m + 1)}-01`,
+        endDate: `${y}-${pad(m + 1)}-${pad(lastDay)}`
+      };
     }
 
     /**
-     * Filtra e renderiza a tela dedicada do Portal Extrajudicial (TJSP)
+     * Sincroniza os campos Data Inicial / Data Final do extrator de relatórios do Portal Extrajudicial
+     */
+    _syncPortalReportDateRange(force = false) {
+      const startInput = document.getElementById('portal-report-start');
+      const endInput = document.getElementById('portal-report-end');
+      if (!startInput || !endInput) return;
+      if (!force && startInput.value && endInput.value) return;
+      const { startDate, endDate } = this._getPortalCompetenceDateBounds(this.portalFilters.year, this.portalFilters.month);
+      startInput.value = startDate;
+      endInput.value = endDate;
+    }
+
+    /**
+     * Gera e exibe o relatório/extrato (com botão de PDF/Impressão) para uma conta específica (ou todas) do Portal Extrajudicial
+     */
+    _openPortalAccountReport(params = {}) {
+      const rubricaId = String(params.rubricaId || 'todas').trim();
+      const startDate = params.startDate;
+      const endDate = params.endDate;
+      const status = params.status || 'todos';
+      const dateBasis = params.dateBasis === 'paymentDate' ? 'paymentDate' : 'dueDate';
+
+      const matchingBills = window.BillService.getBillsForPortalAccountReport(this.allBills || [], {
+        rubricaId,
+        startDate,
+        endDate,
+        status,
+        dateBasis
+      });
+      const kpis = window.BillService.calculateKPIsFromList(matchingBills);
+
+      const rubricas = window.AppConfig.PORTAL_TJSP_RUBRICAS || [];
+      const rMeta = rubricas.find((r) => r.id === rubricaId);
+      const rubricaLabel = rubricaId === 'todas'
+        ? 'Portal Extrajudicial TJSP — Todas as Contas'
+        : `Portal TJSP • ${rMeta?.label || rubricaId}`;
+
+      const startFmt = window.AppConfig.utils.formatDate(startDate);
+      const endFmt = window.AppConfig.utils.formatDate(endDate);
+      const periodLabel = `${startFmt} a ${endFmt}`;
+
+      window.UIManager.openStatementModal(matchingBills, kpis, {
+        isCategoryReport: true,
+        category: rubricaId,
+        categoryLabel: rubricaLabel,
+        periodLabel,
+        startDate,
+        endDate,
+        year: this.portalFilters.year,
+        monthIndex: this.portalFilters.month
+      });
+
+      if (matchingBills.length === 0) {
+        window.UIManager.showToast(`Nenhuma despesa apurada em "${rubricaLabel}" no período ${periodLabel}.`, 'info');
+      } else {
+        window.UIManager.showToast(`Relatório de "${rubricaLabel}" gerado com ${matchingBills.length} lançamento(s)!`, 'success');
+      }
+    }
+
+    /**
+     * Atualiza o badge do botão Portal Extrajudicial na Sidebar (quantidade de contas/lançamentos apurados no mês)
+     */
+    _updatePortalSidebarBadge() {
+      const badge = document.getElementById('sidebar-count-portal-extrajudicial');
+      if (!badge || !window.BillService) return;
+      const apuration = window.BillService.getPortalMonthlyApuration(
+        this.allBills || [],
+        this.portalFilters.year,
+        this.portalFilters.month,
+        { dateBasis: this.portalFilters.dateBasis || 'dueDate' }
+      );
+      badge.textContent = String(apuration?.kpis?.totalCount || 0);
+    }
+
+    /**
+     * Calcula e renderiza a apuração mensal individualizada, a matriz anual (Jan–Dez) e o checklist do Portal Extrajudicial (TJSP)
      */
     renderPortalExtrajudicialView() {
       if (!window.StorageService || !window.BillService || !window.UIManager) return;
-      const periodKey = window.StorageService.getPeriodKey(this.portalFilters.year, this.portalFilters.month);
-      const allPeriodEntries = (this.allPortalExpenses || []).filter((i) => i.competence === periodKey);
-      const filteredEntries = window.BillService.filterPortalExpenses(this.allPortalExpenses || [], {
-        periodKey,
-        status: this.portalFilters.status,
-        group: this.portalFilters.group,
-        search: this.portalFilters.search
-      });
-      const periodMeta = (this.portalMeta && this.portalMeta[periodKey]) || {};
-      window.UIManager.renderPortalExtrajudicial(allPeriodEntries, filteredEntries, periodMeta, periodKey);
+      const apuration = window.BillService.getPortalMonthlyApuration(
+        this.allBills || [],
+        this.portalFilters.year,
+        this.portalFilters.month,
+        this.portalFilters
+      );
+      const annualMatrix = window.BillService.getPortalAnnualMatrix(
+        this.allBills || [],
+        this.portalFilters.year,
+        this.portalFilters
+      );
+      const periodMeta = (this.portalMeta && this.portalMeta[apuration.periodKey]) || {};
+      window.UIManager.renderPortalExtrajudicialApuration(
+        apuration,
+        annualMatrix,
+        periodMeta,
+        this.portalFilters.year,
+        this.portalExpandedRubricas
+      );
       this._updatePortalSidebarBadge();
     }
 
@@ -3967,10 +3995,13 @@
 
       const dueDay = dueDate && dueDate.includes('-') ? parseInt(dueDate.split('-')[2], 10) : 1;
 
+      const billType = expenseType === 'fixa' ? 'F' : 'V';
+
       const billData = {
         description,
         location,
         expenseType,
+        billType,
         dueDay,
         invoiceNumber,
         documentNumber,
@@ -3995,33 +4026,14 @@
           savedBill = await window.StorageService.create(billData);
         }
 
-        // Sincroniza automaticamente no módulo Portal Extrajudicial (TJSP) se uma rubrica foi selecionada (ou limpa se desmarcada)
-        try {
-          if (typeof window.StorageService.syncBillToPortalExtrajudicial === 'function') {
-            this._markLocalMutation('app_settings');
-            const syncRes = await window.StorageService.syncBillToPortalExtrajudicial({
-              ...savedBill,
-              portalRubrica
-            });
-            if (Array.isArray(syncRes?.all)) {
-              this.allPortalExpenses = syncRes.all;
-              this._updatePortalSidebarBadge();
-              if (this.activeTab === 'portal-extrajudicial') {
-                this.renderPortalExtrajudicialView();
-              }
-            }
-          }
-        } catch (portalErr) {
-          console.warn('[App] Aviso ao sincronizar conta com Portal Extrajudicial:', portalErr);
-        }
-
         window.UIManager.closeBillModal();
         // Atualiza apenas o registro retornado por .select().single() no estado em memória (sem SELECT * completo)
+        // A apuração do Portal Extrajudicial lê diretamente de this.allBills via bill.portalRubrica e é atualizada automaticamente
         this._upsertBillInState(savedBill);
         window.UIManager.showToast(
           id
-            ? (portalRubrica ? `Despesa "${description}" atualizada e sincronizada no Portal Extrajudicial!` : `Despesa "${description}" atualizada com sucesso!`)
-            : (portalRubrica ? `Nova despesa "${description}" cadastrada e incluída no Portal Extrajudicial!` : `Nova despesa "${description}" cadastrada!`),
+            ? (portalRubrica ? `Despesa "${description}" atualizada e contabilizada no Portal Extrajudicial!` : `Despesa "${description}" atualizada com sucesso!`)
+            : (portalRubrica ? `Nova despesa "${description}" cadastrada e contabilizada no Portal Extrajudicial!` : `Nova despesa "${description}" cadastrada!`),
           'success'
         );
       } catch (err) {
@@ -4197,11 +4209,12 @@
       }
 
       const prevBill = { ...bill };
-      this._upsertBillInState({ ...bill, expenseType: newType });
+      const billType = newType === 'fixa' ? 'F' : 'V';
+      this._upsertBillInState({ ...bill, expenseType: newType, billType });
       this._markLocalMutation('bills');
 
       try {
-        const updatedBill = await window.StorageService.update(id, { expenseType: newType });
+        const updatedBill = await window.StorageService.update(id, { expenseType: newType, billType });
         this._upsertBillInState(updatedBill);
         const label = newType === 'fixa' ? 'Fixa (F)' : 'Variável (V)';
         window.UIManager.showToast(`Despesa "${bill.description}" classificada como ${label}!`, 'success');
