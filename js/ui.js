@@ -2622,7 +2622,7 @@
       if (loginForm) loginForm.reset();
       if (emailInput) {
         emailInput.value = '';
-        emailInput.setAttribute('readonly', 'readonly');
+        emailInput.removeAttribute('readonly');
       }
       if (passInput) {
         passInput.value = '';
@@ -2631,9 +2631,8 @@
       }
       if (loginAlert) loginAlert.classList.add('hidden');
 
-      // Limpeza extra após micro-atraso para neutralizar autopreenchimento tardio do navegador
+      // Mantém a senha sempre em branco mesmo com autopreenchimento tardio do navegador
       setTimeout(() => {
-        if (emailInput && document.activeElement !== emailInput) emailInput.value = '';
         if (passInput && document.activeElement !== passInput) passInput.value = '';
       }, 100);
 
