@@ -303,7 +303,7 @@
         window.BillService && typeof window.BillService.getPortalTotalsFromBills === 'function'
           ? window.BillService.getPortalTotalsFromBills(bills || [])
           : { rows: [], totalCount: 0, totalPaid: 0, totalPending: 0, grandTotal: 0 };
-      const showPortalTotals = isPortalReport || portalTotals.rows.length > 0;
+      const showPortalTotals = isPortalReport;
 
       let filename = 'relatorio_despesas.pdf';
       if (isCategoryReport && options.categoryLabel) {
@@ -658,6 +658,233 @@
         return true;
       }
       return false;
+    }
+
+    /**
+     * Exportação independente em PDF (A4) contendo EXCLUSIVAMENTE os lançamentos filtrados
+     * na tela atual de Contas a Pagar — sem vínculo com outros relatórios ou com o Portal TJSP.
+     * @param {Array<Object>} bills Lista exata exibida na tela (`this.filteredBills`)
+     * @param {Object} options { filterLabel, filename }
+     * @returns {boolean}
+     */
+    downloadFilteredPagePDF(bills = [], options = {}) {
+      const list = Array.isArray(bills) ? bills : [];
+      if (list.length === 0) return false;
+
+      const now = new Date();
+      const dateFormatted = now.toLocaleDateString('pt-BR');
+      const timeFormatted = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      const format = window.AppConfig.utils.formatBRL;
+      const filterLabel = options.filterLabel || 'Filtro atual da página';
+      const filename = options.filename || `despesas_filtradas_${window.AppConfig.utils.toISODateString()}.pdf`;
+
+      if (!(window.jspdf && window.jspdf.jsPDF)) {
+        return false;
+      }
+
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+        compress: true
+      });
+
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const margin = 10;
+
+      // 1. Cabeçalho Institucional
+      doc.setFillColor(6, 95, 70);
+      doc.rect(margin, 8, pageWidth - (margin * 2), 20, 'F');
+
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.5);
+      doc.text('2º OFICIAL DE REGISTRO DE IMÓVEIS, RTD E RCPJ DE SÃO JOSÉ DOS CAMPOS', margin + 4, 15);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.text('Exportação Direta da Tela — Contas a Pagar (Somente Filtro Atual)', margin + 4, 21);
+      doc.text(`Emissão: ${dateFormatted} às ${timeFormatted}`, pageWidth - margin - 4, 21, { align: 'right' });
+
+      // 2. Título e Descrição do Filtro Aplicado
+      doc.setTextColor(6, 78, 59);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11.5);
+      doc.text('LANÇAMENTOS FILTRADOS', margin, 34.5);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.8);
+      doc.setTextColor(71, 85, 105);
+      const splitFilter = doc.splitTextToSize(`Filtro aplicado: ${filterLabel}`, pageWidth - (margin * 2));
+      doc.text(splitFilter, margin, 39.5);
+      const filterBottomY = 39.5 + (splitFilter.length - 1) * 3.8;
+
+      // 3. Totais Calculados Exclusivamente sobre os Itens Filtrados
+      const totalAmount = list.reduce((acc, b) => acc + (Number(b.amount) || 0), 0);
+      const paidBills = list.filter((b) => b.effectiveStatus === 'pago');
+      const pendingBills = list.filter((b) => b.effectiveStatus !== 'pago');
+      const totalPaid = paidBills.reduce((acc, b) => acc + (Number(b.amount) || 0), 0);
+      const totalPending = pendingBills.reduce((acc, b) => acc + (Number(b.amount) || 0), 0);
+
+      const cardY = filterBottomY + 3.5;
+      const cardWidth = (pageWidth - (margin * 2) - 6) / 3;
+      const cardHeight = 14;
+
+      // Card Pago
+      doc.setFillColor(236, 253, 245);
+      doc.setDrawColor(167, 243, 208);
+      doc.roundedRect(margin, cardY, cardWidth, cardHeight, 1.5, 1.5, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.2);
+      doc.setTextColor(6, 95, 70);
+      doc.text('PAGO (NO FILTRO)', margin + 3, cardY + 4.5);
+      doc.setFontSize(10);
+      doc.text(format(totalPaid), margin + 3, cardY + 9.5);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.6);
+      doc.text(`${paidBills.length} conta(s)`, margin + 3, cardY + 12.8);
+
+      // Card Aguardando
+      const card2X = margin + cardWidth + 3;
+      doc.setFillColor(255, 251, 235);
+      doc.setDrawColor(253, 230, 138);
+      doc.roundedRect(card2X, cardY, cardWidth, cardHeight, 1.5, 1.5, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.2);
+      doc.setTextColor(146, 64, 14);
+      doc.text('AGUARDANDO (NO FILTRO)', card2X + 3, cardY + 4.5);
+      doc.setFontSize(10);
+      doc.text(format(totalPending), card2X + 3, cardY + 9.5);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.6);
+      doc.text(`${pendingBills.length} conta(s)`, card2X + 3, cardY + 12.8);
+
+      // Card Total Filtrado
+      const card3X = card2X + cardWidth + 3;
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(226, 232, 240);
+      doc.roundedRect(card3X, cardY, cardWidth, cardHeight, 1.5, 1.5, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.2);
+      doc.setTextColor(30, 41, 59);
+      doc.text('TOTAL FILTRADO', card3X + 3, cardY + 4.5);
+      doc.setFontSize(10);
+      doc.text(format(totalAmount), card3X + 3, cardY + 9.5);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.6);
+      doc.text(`${list.length} conta(s) exibida(s)`, card3X + 3, cardY + 12.8);
+
+      // 4. Tabela Exclusiva dos Lançamentos Filtrados
+      const tableHeaders = [
+        ['#', 'Local', 'F/V', 'Descrição da Despesa', 'Categoria', 'Vencimento', 'Situação / Pgto', 'NF / Doc', 'Valor (R$)']
+      ];
+
+      const tableBody = list.map((b, idx) => {
+        const loc = b.location === 'CG' ? 'LD' : (b.location || 'LD');
+        const tipo = b.expenseType === 'variavel' ? 'V' : 'F';
+        const cat = (b.categoryMeta && b.categoryMeta.label) || b.category || 'Outros';
+        const venc = window.AppConfig.utils.formatDate(b.dueDate);
+        let situacao = 'Aguardando Pagamento';
+        if (b.effectiveStatus === 'pago') {
+          situacao = b.paymentDate ? `Pago em ${window.AppConfig.utils.formatDate(b.paymentDate)}` : 'Pago';
+        } else if (b.effectiveStatus === 'atrasado') {
+          situacao = 'ATRASADO';
+        }
+        const docNum = b.invoiceNumber ? `NF: ${b.invoiceNumber}` : (b.documentNumber ? `Doc: ${b.documentNumber}` : '-');
+        return [
+          String(idx + 1),
+          loc,
+          tipo,
+          b.description || '',
+          cat,
+          venc,
+          situacao,
+          docNum,
+          format(b.amount)
+        ];
+      });
+
+      tableBody.push([
+        '',
+        '',
+        '',
+        `TOTAL DO FILTRO (${list.length} ${list.length === 1 ? 'conta' : 'contas'})`,
+        '',
+        '',
+        '',
+        '',
+        format(totalAmount)
+      ]);
+
+      const totalRowIdx = tableBody.length - 1;
+
+      doc.autoTable({
+        head: tableHeaders,
+        body: tableBody,
+        startY: cardY + cardHeight + 4,
+        margin: { left: margin, right: margin, bottom: 14 },
+        theme: 'striped',
+        styles: {
+          font: 'helvetica',
+          fontSize: 7.2,
+          cellPadding: 1.8,
+          overflow: 'linebreak',
+          valign: 'middle'
+        },
+        headStyles: {
+          fillColor: [4, 120, 87],
+          textColor: [255, 255, 255],
+          fontStyle: 'bold',
+          halign: 'left'
+        },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 7 },
+          1: { halign: 'center', cellWidth: 11, fontStyle: 'bold' },
+          2: { halign: 'center', cellWidth: 9 },
+          3: { cellWidth: 'auto', fontStyle: 'bold' },
+          4: { cellWidth: 26 },
+          5: { halign: 'center', cellWidth: 20 },
+          6: { halign: 'center', cellWidth: 28 },
+          7: { halign: 'center', cellWidth: 22 },
+          8: { halign: 'right', cellWidth: 24, fontStyle: 'bold' }
+        },
+        didParseCell: function (data) {
+          if (data.section === 'body' && data.row.index === totalRowIdx) {
+            data.cell.styles.fillColor = [209, 250, 229];
+            data.cell.styles.textColor = [6, 78, 59];
+            data.cell.styles.fontStyle = 'bold';
+          } else if (data.section === 'body' && data.column.index === 6) {
+            const text = String(data.cell.raw);
+            if (text.startsWith('Pago')) {
+              data.cell.styles.textColor = [5, 150, 105];
+              data.cell.styles.fontStyle = 'bold';
+            } else if (text === 'ATRASADO') {
+              data.cell.styles.textColor = [225, 29, 72];
+              data.cell.styles.fontStyle = 'bold';
+            } else {
+              data.cell.styles.textColor = [217, 119, 6];
+            }
+          }
+        },
+        didDrawPage: function (data) {
+          const str = `Página ${data.pageNumber}`;
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7);
+          doc.setTextColor(115, 115, 115);
+          doc.setDrawColor(220, 220, 220);
+          doc.line(margin, pageHeight - 10, pageWidth - margin, pageHeight - 10);
+          doc.setFont('helvetica', 'bold');
+          doc.text('LEGENDA: LD - LIVRO DIÁRIO  •  REC - RECOLHIMENTO SEMANAL  •  SE - SAÍDA EXTRA', margin, pageHeight - 6.5);
+          doc.setFont('helvetica', 'normal');
+          doc.text(str, pageWidth - margin, pageHeight - 6.5, { align: 'right' });
+          doc.text('2º Oficial de Registro de Imóveis de São José dos Campos - SP • Exportação de Filtro', margin, pageHeight - 3);
+        }
+      });
+
+      doc.save(filename);
+      return true;
     }
   }
 

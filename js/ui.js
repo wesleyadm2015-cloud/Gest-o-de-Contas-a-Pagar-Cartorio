@@ -1892,7 +1892,7 @@
         typeof window.BillService.getPortalTotalsFromBills === 'function'
           ? window.BillService.getPortalTotalsFromBills(enriched)
           : { rows: [], totalCount: 0, totalPaid: 0, totalPending: 0, grandTotal: 0 };
-      const showPortalTotals = isPortalReport || portalTotals.rows.length > 0;
+      const showPortalTotals = isPortalReport;
 
       // Cálculos consolidados dos saldos das despesas
       const totalAmount = enriched.reduce((acc, b) => acc + (Number(b.amount) || 0), 0);

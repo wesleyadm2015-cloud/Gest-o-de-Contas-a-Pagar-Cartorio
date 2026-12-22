@@ -2237,11 +2237,11 @@
         const year = this.activeFilters?.selectedYear !== undefined ? this.activeFilters.selectedYear : new Date().getFullYear();
         const pad = (n) => String(n).padStart(2, '0');
         const monthIndex = this.activeFilters?.selectedMonth !== undefined ? this.activeFilters.selectedMonth : new Date().getMonth();
-        const monthKey = `${year}-${pad(monthIndex + 1)}`;
-        const filename = `despesas_filtradas_${monthKey}.csv`;
+        const suffix = this.activeFilters?.specificDate ? this.activeFilters.specificDate : `${year}-${pad(monthIndex + 1)}`;
+        const filename = `despesas_filtradas_${suffix}.csv`;
 
         window.ExportService.exportToCSV(bills, filename);
-        window.UIManager.showToast(`Planilha CSV exportada com ${bills.length} conta(s) filtrada(s)!`, 'success');
+        window.UIManager.showToast(`Planilha CSV exportada com ${bills.length} conta(s) do filtro atual!`, 'success');
       });
 
       document.getElementById('btn-export-csv-report')?.addEventListener('click', () => {
@@ -4339,8 +4339,8 @@
     }
 
     /**
-     * Exporta as contas atualmente filtradas / visualizadas na tabela para PDF (A4)
-     * Garante que SEMPRE sejam exportadas as informações exatamente como estão filtradas na tela
+     * Exporta diretamente em PDF (A4) SOMENTE os lançamentos atualmente filtrados na tela de Contas a Pagar,
+     * sem abrir modal de relatórios e sem vínculo com outros relatórios.
      */
     handleExportCurrentPDF() {
       const bills = this.filteredBills || [];
@@ -4352,39 +4352,48 @@
 
       const year = this.activeFilters?.selectedYear !== undefined ? this.activeFilters.selectedYear : new Date().getFullYear();
       const monthIndex = this.activeFilters?.selectedMonth !== undefined ? this.activeFilters.selectedMonth : new Date().getMonth();
+      const pad = (n) => String(n).padStart(2, '0');
       const monthName = (window.AppConfig.MONTH_NAMES && window.AppConfig.MONTH_NAMES[monthIndex])
         ? `${window.AppConfig.MONTH_NAMES[monthIndex]} de ${year}`
         : `Mês de Referência (${year})`;
 
-      // Indicadores calculados EXATAMENTE sobre a lista de contas filtradas
-      const kpis = window.BillService.calculateKPIsFromList(bills);
-
-      // Descreve os filtros aplicados para constar no cabeçalho do documento PDF
-      const filterBadges = [];
-      if (this.activeFilters.status !== 'todos') {
+      // Descreve exatamente os filtros ativos nesta página
+      const filterBadges = [monthName];
+      if (this.activeFilters.status && this.activeFilters.status !== 'todos') {
         const statusMap = { pago: 'Pagas', pendente: 'Aguardando Pagamento', atrasado: 'Atrasadas' };
-        filterBadges.push(statusMap[this.activeFilters.status] || this.activeFilters.status);
+        filterBadges.push(`Status: ${statusMap[this.activeFilters.status] || this.activeFilters.status}`);
       }
-      if (this.activeFilters.location !== 'todos') {
-        filterBadges.push(`Local ${this.activeFilters.location}`);
+      if (this.activeFilters.location && this.activeFilters.location !== 'todos') {
+        filterBadges.push(`Local: ${this.activeFilters.location}`);
       }
-      if (this.activeFilters.expenseType !== 'todos') {
-        filterBadges.push(this.activeFilters.expenseType === 'fixa' ? 'Fixas' : 'Variáveis');
+      if (this.activeFilters.specificDate) {
+        filterBadges.push(`Data Pgto: ${window.AppConfig.utils.formatDate(this.activeFilters.specificDate)}`);
+      }
+      if (this.activeFilters.category && this.activeFilters.category !== 'todos') {
+        const catMeta = window.AppConfig.CATEGORIES?.[this.activeFilters.category];
+        filterBadges.push(`Categoria: ${catMeta?.label || catMeta?.name || this.activeFilters.category}`);
+      }
+      if (this.activeFilters.expenseType && this.activeFilters.expenseType !== 'todos') {
+        filterBadges.push(`Tipo: ${this.activeFilters.expenseType === 'fixa' ? 'Fixas (F)' : 'Variáveis (V)'}`);
       }
       if (this.activeFilters.search) {
         filterBadges.push(`Busca: "${this.activeFilters.search}"`);
       }
 
-      const subtitle = filterBadges.length > 0
-        ? `${monthName} • Filtro: ${filterBadges.join(' | ')} (${bills.length} contas)`
-        : `${monthName} (${bills.length} contas filtradas)`;
+      const suffix = this.activeFilters?.specificDate ? this.activeFilters.specificDate : `${year}-${pad(monthIndex + 1)}`;
+      const filename = `despesas_filtradas_${suffix}.pdf`;
+      const filterLabel = `${filterBadges.join(' • ')} (${bills.length} ${bills.length === 1 ? 'conta' : 'contas'})`;
 
-      window.UIManager.openStatementModal(bills, kpis, {
-        isMonthReport: true,
-        monthLabel: subtitle,
-        year: year,
-        monthIndex: monthIndex
+      const ok = window.ExportService.downloadFilteredPagePDF(bills, {
+        filterLabel,
+        filename
       });
+
+      if (ok) {
+        window.UIManager.showToast(`PDF exportado com ${bills.length} conta(s) do filtro atual!`, 'success');
+      } else {
+        window.UIManager.showToast('Biblioteca de PDF indisponível no momento. Tente exportar em CSV.', 'warning');
+      }
     }
 
     /**
