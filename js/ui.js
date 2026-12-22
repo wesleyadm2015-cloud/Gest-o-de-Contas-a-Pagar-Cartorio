@@ -2614,6 +2614,29 @@
       if (viewForgot) viewForgot.classList.add('hidden');
       if (viewReset) viewReset.classList.add('hidden');
 
+      // Garante que os campos de login e senha sempre abram totalmente em branco
+      const loginForm = document.getElementById('form-login');
+      const emailInput = document.getElementById('login-email');
+      const passInput = document.getElementById('login-password');
+      const loginAlert = document.getElementById('login-alert');
+      if (loginForm) loginForm.reset();
+      if (emailInput) {
+        emailInput.value = '';
+        emailInput.setAttribute('readonly', 'readonly');
+      }
+      if (passInput) {
+        passInput.value = '';
+        passInput.type = 'password';
+        passInput.setAttribute('readonly', 'readonly');
+      }
+      if (loginAlert) loginAlert.classList.add('hidden');
+
+      // Limpeza extra após micro-atraso para neutralizar autopreenchimento tardio do navegador
+      setTimeout(() => {
+        if (emailInput && document.activeElement !== emailInput) emailInput.value = '';
+        if (passInput && document.activeElement !== passInput) passInput.value = '';
+      }, 100);
+
       if (window.lucide) window.lucide.createIcons();
     }
 

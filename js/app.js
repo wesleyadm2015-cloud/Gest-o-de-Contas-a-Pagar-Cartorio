@@ -5021,10 +5021,14 @@
       document.getElementById('btn-header-logout')?.addEventListener('click', async () => {
         if (confirm('Deseja realmente sair do sistema de gestão financeira?')) {
           window.UIManager.closeChangePasswordModal(true);
+          const emailInput = document.getElementById('login-email');
+          const passInput = document.getElementById('login-password');
+          if (emailInput) emailInput.value = '';
+          if (passInput) passInput.value = '';
           await window.AuthService.logout();
           this._resetSessionState();
-          window.UIManager.showToast('Sessão encerrada com segurança.', 'info');
           window.UIManager.showLoginScreen();
+          window.location.replace(window.location.pathname);
         }
       });
     }
