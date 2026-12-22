@@ -800,6 +800,61 @@
       },
 
       /**
+       * Formata um valor numérico (ex: 1250.5) para exibição em campo de entrada BRL ("1.250,50")
+       * @param {number|string} value
+       * @returns {string}
+       */
+      formatCurrencyInput(value) {
+        if (value === '' || value === null || value === undefined) return '';
+        const num = typeof value === 'number' ? value : this.parseCurrencyInput(value);
+        if (!isFinite(num) || num <= 0) return '';
+        return num.toLocaleString('pt-BR', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2
+        });
+      },
+
+      /**
+       * Formata dígitos digitados em tempo real (estilo caixa bancário, sem precisar digitar vírgula)
+       * Ex: "1" -> "0,01" | "125" -> "1,25" | "12525" -> "125,25" | "100000" -> "1.000,00"
+       * @param {string} rawText
+       * @returns {string}
+       */
+      formatCurrencyFromDigits(rawText) {
+        const digits = String(rawText || '').replace(/\D/g, '');
+        if (!digits) return '';
+        const limited = digits.slice(0, 14);
+        const cents = parseInt(limited, 10);
+        if (isNaN(cents)) return '';
+        return (cents / 100).toLocaleString('pt-BR', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2
+        });
+      },
+
+      /**
+       * Converte valor monetário formatado em pt-BR ("1.250,50" ou "125,25") ou numérico para float
+       * @param {string|number} rawValue
+       * @returns {number}
+       */
+      parseCurrencyInput(rawValue) {
+        if (typeof rawValue === 'number') return isFinite(rawValue) ? rawValue : 0;
+        const str = String(rawValue || '').replace(/R\$/gi, '').replace(/\s+/g, '').trim();
+        if (!str) return 0;
+        if (str.includes(',')) {
+          const normalized = str.replace(/\./g, '').replace(',', '.');
+          const parsed = parseFloat(normalized);
+          return isNaN(parsed) ? 0 : parsed;
+        }
+        if (/^\d{1,3}(\.\d{3})+$/.test(str)) {
+          const parsed = parseFloat(str.replace(/\./g, ''));
+          return isNaN(parsed) ? 0 : parsed;
+        }
+        const parsed = parseFloat(str);
+        return isNaN(parsed) ? 0 : parsed;
+      },
+
+      /**
        * Gera ID único
        */
       generateId() {

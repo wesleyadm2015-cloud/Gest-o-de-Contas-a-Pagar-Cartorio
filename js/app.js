@@ -1667,6 +1667,40 @@
         }
       });
 
+      // Máscara monetária automática (centavos à direita, sem precisar digitar vírgula)
+      ['bill-amount', 'recurring-amount'].forEach((inputId) => {
+        const el = document.getElementById(inputId);
+        if (!el) return;
+
+        el.addEventListener('keydown', (e) => {
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          const allowedNav = ['Backspace', 'Delete', 'Tab', 'Enter', 'Escape', 'ArrowLeft', 'ArrowRight', 'Home', 'End'];
+          if (e.key === 'Backspace' && el.value === '0,00') {
+            e.preventDefault();
+            el.value = '';
+            return;
+          }
+          if (allowedNav.includes(e.key)) return;
+          if (!/^\d$/.test(e.key)) {
+            e.preventDefault();
+          }
+        });
+
+        el.addEventListener('input', () => {
+          const formatted = window.AppConfig.utils.formatCurrencyFromDigits(el.value);
+          el.value = formatted;
+          if (typeof el.setSelectionRange === 'function') {
+            el.setSelectionRange(formatted.length, formatted.length);
+          }
+        });
+
+        el.addEventListener('focus', () => {
+          if (el.value && typeof el.setSelectionRange === 'function') {
+            setTimeout(() => el.setSelectionRange(el.value.length, el.value.length), 0);
+          }
+        });
+      });
+
       // Submissão do Formulário de Conta (Criar / Editar)
       document.getElementById('bill-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -3195,7 +3229,7 @@
         e.preventDefault();
         const id = document.getElementById('recurring-bill-id').value.trim();
         const description = document.getElementById('recurring-description').value.trim();
-        const amount = parseFloat(document.getElementById('recurring-amount').value) || 0;
+        const amount = window.AppConfig.utils.parseCurrencyInput(document.getElementById('recurring-amount').value);
         const dueDay = parseInt(document.getElementById('recurring-due-day').value, 10) || 1;
         const location = document.getElementById('recurring-location').value || 'LD';
         const category = document.getElementById('recurring-category').value || 'outros';
@@ -3987,11 +4021,7 @@
       const location = document.getElementById('bill-location')?.value || 'LD';
       const expenseType = document.getElementById('bill-expense-type')?.value || 'fixa';
       const rawAmount = document.getElementById('bill-amount').value;
-      let amount = parseFloat(rawAmount);
-      if (isNaN(amount) && typeof rawAmount === 'string') {
-        const clean = rawAmount.replace(/\./g, '').replace(',', '.');
-        amount = parseFloat(clean);
-      }
+      const amount = window.AppConfig.utils.parseCurrencyInput(rawAmount);
       const dueDate = document.getElementById('bill-due-date').value;
       const category = document.getElementById('bill-category')?.value || (Object.keys(window.AppConfig.CATEGORIES || {})[0] || 'geral');
       const portalRubrica = document.getElementById('bill-portal-rubrica')?.value || '';

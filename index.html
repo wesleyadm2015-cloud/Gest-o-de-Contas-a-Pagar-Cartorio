@@ -2841,9 +2841,9 @@
             <div class="relative">
               <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-semibold text-sm">R$</span>
               <input
-                type="number"
-                step="0.01"
-                min="0.01"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
                 id="bill-amount"
                 required
                 placeholder="0,00"
@@ -3372,9 +3372,9 @@
               <span>Valor Base (R$) *</span>
             </label>
             <input
-              type="number"
-              step="0.01"
-              min="0.01"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
               id="recurring-amount"
               required
               placeholder="0,00"
@@ -3660,16 +3660,16 @@
   <!-- ========================================================================= -->
   <!-- SCRIPTS DA APLICAÇÃO (CARREGADOS NA ORDEM DE DEPENDÊNCIA)                 -->
   <!-- ========================================================================= -->
-  <script src="./js/supabaseConfig.js?v=20261221_reset_password_v2"></script>
-  <script src="./js/authService.js?v=20261221_reset_password_v2"></script>
-  <script src="./js/config.js?v=20261221_reset_password_v2"></script>
-  <script src="./js/mockData.js?v=20261221_reset_password_v2"></script>
-  <script src="./js/storage.js?v=20261221_reset_password_v2"></script>
-  <script src="./js/billService.js?v=20261221_reset_password_v2"></script>
-  <script src="./js/chartService.js?v=20261221_reset_password_v2"></script>
-  <script src="./js/exportService.js?v=20261221_reset_password_v2"></script>
-  <script src="./js/ui.js?v=20261221_reset_password_v2"></script>
-  <script src="./js/app.js?v=20261221_reset_password_v2"></script>
+  <script src="./js/supabaseConfig.js?v=20261221_currency_mask"></script>
+  <script src="./js/authService.js?v=20261221_currency_mask"></script>
+  <script src="./js/config.js?v=20261221_currency_mask"></script>
+  <script src="./js/mockData.js?v=20261221_currency_mask"></script>
+  <script src="./js/storage.js?v=20261221_currency_mask"></script>
+  <script src="./js/billService.js?v=20261221_currency_mask"></script>
+  <script src="./js/chartService.js?v=20261221_currency_mask"></script>
+  <script src="./js/exportService.js?v=20261221_currency_mask"></script>
+  <script src="./js/ui.js?v=20261221_currency_mask"></script>
+  <script src="./js/app.js?v=20261221_currency_mask"></script>
 
 </body>
 </html>

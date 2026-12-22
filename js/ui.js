@@ -1058,7 +1058,7 @@
 
         billIdInput.value = bill.id;
         document.getElementById('bill-description').value = bill.description;
-        document.getElementById('bill-amount').value = bill.amount;
+        document.getElementById('bill-amount').value = window.AppConfig.utils.formatCurrencyInput(bill.amount);
         document.getElementById('bill-due-date').value = bill.dueDate;
         const invoiceNumInput = document.getElementById('bill-invoice-number');
         if (invoiceNumInput) invoiceNumInput.value = bill.invoiceNumber || '';
@@ -3541,7 +3541,7 @@
     fillRecurringForm(rec) {
       document.getElementById('recurring-bill-id').value = rec.id || '';
       document.getElementById('recurring-description').value = rec.description || '';
-      document.getElementById('recurring-amount').value = rec.baseAmount ?? rec.amount ?? '';
+      document.getElementById('recurring-amount').value = window.AppConfig.utils.formatCurrencyInput(rec.baseAmount ?? rec.amount);
       document.getElementById('recurring-due-day').value = rec.dueDay ?? rec.due_day ?? 10;
       document.getElementById('recurring-location').value = rec.location || 'LD';
       const catVal = rec.categoryId || rec.category || (Object.keys(window.AppConfig.CATEGORIES || {})[0] || '');
