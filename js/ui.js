@@ -3706,19 +3706,6 @@
                       <i data-lucide="copy" class="w-3 h-3"></i>
                       <span>Copiar</span>
                     </button>
-                    ${
-                      hasVal
-                        ? `<button
-                             type="button"
-                             class="btn-toggle-portal-rubrica-detail px-2 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
-                             data-rubrica-id="${row.rubricaId}"
-                             title="${isExpanded ? 'Ocultar despesas desta conta' : 'Ver despesas que compõem este valor'}"
-                           >
-                             <i data-lucide="${isExpanded ? 'chevron-up' : 'chevron-down'}" class="w-3 h-3"></i>
-                             <span>Detalhar</span>
-                           </button>`
-                        : ''
-                    }
                     <button
                       type="button"
                       class="btn-extract-portal-rubrica-report px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1 shadow-2xs"
@@ -3729,38 +3716,54 @@
                       <i data-lucide="file-text" class="w-3 h-3"></i>
                       <span>Relatório</span>
                     </button>
+                    <button
+                      type="button"
+                      class="btn-toggle-portal-rubrica-detail px-2 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800 ${hasVal ? 'bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300' : 'bg-slate-50 hover:bg-indigo-50 text-slate-500 hover:text-indigo-700 dark:bg-slate-800/60 dark:text-slate-400'} text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                      data-rubrica-id="${row.rubricaId}"
+                      title="${isExpanded ? 'Ocultar despesas desta conta' : 'Ver despesas que compõem este valor'}"
+                    >
+                      <i data-lucide="${isExpanded ? 'chevron-up' : 'chevron-down'}" class="w-3 h-3"></i>
+                      <span>Detalhar</span>
+                    </button>
                   </div>
                 </td>
               </tr>
             `;
 
-            if (!isExpanded || !hasVal) return mainRow;
+            if (!isExpanded) return mainRow;
 
-            const detailItemsHtml = row.bills
-              .map((b) => {
-                const isPaid = b.effectiveStatus === 'pago';
-                return `
-                  <tr class="text-[11px] border-t border-indigo-100/80 dark:border-indigo-900/40">
-                    <td class="py-1.5 px-2.5 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">${window.AppConfig.utils.formatDate(b.dueDate)}</td>
-                    <td class="py-1.5 px-2.5 font-semibold text-slate-900 dark:text-white">${b.description}${b.notes ? ` <span class="text-slate-400 font-normal">— ${b.notes}</span>` : ''}</td>
-                    <td class="py-1.5 px-2.5 text-center whitespace-nowrap">
-                      <span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800">${b.location || 'LD'}</span>
-                    </td>
-                    <td class="py-1.5 px-2.5 text-center whitespace-nowrap text-slate-600 dark:text-slate-400">
-                      ${b.invoiceNumber || b.documentNumber || '<span class="text-amber-600">Sem NF/Doc</span>'}
-                    </td>
-                    <td class="py-1.5 px-2.5 text-center whitespace-nowrap">
-                      ${
-                        isPaid
-                          ? `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Pago${b.paymentDate ? ` (${window.AppConfig.utils.formatDate(b.paymentDate)})` : ''}</span>`
-                          : `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">Aguardando</span>`
-                      }
-                    </td>
-                    <td class="py-1.5 px-2.5 text-right font-bold tabular-nums text-slate-900 dark:text-white whitespace-nowrap">${format(b.amount)}</td>
-                  </tr>
-                `;
-              })
-              .join('');
+            const detailItemsHtml =
+              row.bills.length === 0
+                ? `<tr class="text-[11px] border-t border-indigo-100/80 dark:border-indigo-900/40">
+                     <td colspan="6" class="py-3 px-3 text-center text-slate-400 italic">
+                       Nenhum lançamento vinculado a esta conta nesta competência.
+                     </td>
+                   </tr>`
+                : row.bills
+                    .map((b) => {
+                      const isPaid = b.effectiveStatus === 'pago';
+                      return `
+                        <tr class="text-[11px] border-t border-indigo-100/80 dark:border-indigo-900/40">
+                          <td class="py-1.5 px-2.5 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">${window.AppConfig.utils.formatDate(b.dueDate)}</td>
+                          <td class="py-1.5 px-2.5 font-semibold text-slate-900 dark:text-white">${b.description}${b.notes ? ` <span class="text-slate-400 font-normal">— ${b.notes}</span>` : ''}</td>
+                          <td class="py-1.5 px-2.5 text-center whitespace-nowrap">
+                            <span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800">${b.location || 'LD'}</span>
+                          </td>
+                          <td class="py-1.5 px-2.5 text-center whitespace-nowrap text-slate-600 dark:text-slate-400">
+                            ${b.invoiceNumber || b.documentNumber || '<span class="text-amber-600">Sem NF/Doc</span>'}
+                          </td>
+                          <td class="py-1.5 px-2.5 text-center whitespace-nowrap">
+                            ${
+                              isPaid
+                                ? `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Pago${b.paymentDate ? ` (${window.AppConfig.utils.formatDate(b.paymentDate)})` : ''}</span>`
+                                : `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">Aguardando</span>`
+                            }
+                          </td>
+                          <td class="py-1.5 px-2.5 text-right font-bold tabular-nums text-slate-900 dark:text-white whitespace-nowrap">${format(b.amount)}</td>
+                        </tr>
+                      `;
+                    })
+                    .join('');
 
             const detailRow = `
               <tr class="bg-indigo-50/40 dark:bg-indigo-950/20">
