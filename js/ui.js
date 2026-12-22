@@ -427,7 +427,10 @@
 
                 <!-- Categoria -->
                 <td class="py-2 px-2 whitespace-nowrap">
-                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border ${bill.categoryMeta.badgeClass}">
+                  <span
+                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border"
+                    style="${window.AppConfig.utils.getCategoryBadgeStyle(bill.categoryMeta.color)}"
+                  >
                     <i data-lucide="${bill.categoryMeta.icon}" class="w-3 h-3"></i>
                     ${bill.categoryMeta.label}
                   </span>
@@ -684,7 +687,10 @@
 
                 <div class="flex items-center justify-between text-xs pt-1">
                   <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] ${bill.categoryMeta.badgeClass}">
+                    <span
+                      class="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-semibold"
+                      style="${window.AppConfig.utils.getCategoryBadgeStyle(bill.categoryMeta.color)}"
+                    >
                       <i data-lucide="${bill.categoryMeta.icon}" class="w-3 h-3"></i>
                       ${bill.categoryMeta.label}
                     </span>
@@ -1075,7 +1081,7 @@
           catSelect.value = fuzzyOpt ? fuzzyOpt.value : (opts[0]?.value || '');
         }
         const paymentMethodSelect = document.getElementById('bill-payment-method');
-        if (paymentMethodSelect) paymentMethodSelect.value = bill.paymentMethod || 'pix';
+        if (paymentMethodSelect) paymentMethodSelect.value = bill.paymentMethod || 'boleto';
         const invoiceSelect = document.getElementById('bill-invoice-status');
         if (invoiceSelect) invoiceSelect.value = bill.invoiceStatus || 'aguardando';
         document.getElementById('bill-status').value = bill.status === 'atrasado' ? 'pendente' : (bill.status || 'pendente');
@@ -1104,6 +1110,8 @@
         if (locationSelect) locationSelect.value = 'LD';
         const expenseTypeSelect = document.getElementById('bill-expense-type');
         if (expenseTypeSelect) expenseTypeSelect.value = 'fixa';
+        const paymentMethodSelect = document.getElementById('bill-payment-method');
+        if (paymentMethodSelect) paymentMethodSelect.value = 'boleto';
         document.getElementById('bill-due-date').value = window.AppConfig.utils.toISODateString();
         const invoiceSelect = document.getElementById('bill-invoice-status');
         if (invoiceSelect) invoiceSelect.value = 'aguardando';
@@ -2047,7 +2055,7 @@
                                   ${
                                     isPortalReport
                                       ? (b.portalRubricaLabel || portalRubricasList.find((r) => r.id === b.portalRubrica)?.label || b.portalRubrica || b.categoryMeta?.label || b.category || 'Outros')
-                                      : (b.categoryMeta?.label || b.category || 'Outros')
+                                      : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border" style="${window.AppConfig.utils.getCategoryBadgeStyle(b.categoryMeta?.color)}">${b.categoryMeta?.label || b.category || 'Outros'}</span>`
                                   }
                                 </td>
                                 <td class="py-2 px-3 text-center tabular-nums whitespace-nowrap">
@@ -3434,8 +3442,11 @@
               }">${loc}</span>
             </td>
             <td class="py-2.5 px-3 whitespace-nowrap">
-              <span class="inline-flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-300 font-medium">
-                <i data-lucide="${catMeta.icon || 'tag'}" class="w-3.5 h-3.5 text-emerald-600"></i>
+              <span
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border"
+                style="${window.AppConfig.utils.getCategoryBadgeStyle(catMeta.color)}"
+              >
+                <i data-lucide="${catMeta.icon || 'tag'}" class="w-3 h-3"></i>
                 <span>${catMeta.name || catMeta.label}</span>
               </span>
             </td>
@@ -3537,7 +3548,7 @@
       const catSelect = document.getElementById('recurring-category');
       if (catSelect) catSelect.value = catVal;
       const paySelect = document.getElementById('recurring-payment-method');
-      if (paySelect) paySelect.value = rec.paymentMethod || 'pix';
+      if (paySelect) paySelect.value = rec.paymentMethod || 'boleto';
       const notesInput = document.getElementById('recurring-notes');
       if (notesInput) notesInput.value = rec.notes || '';
     }

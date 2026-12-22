@@ -118,9 +118,9 @@
 
     // Métodos de Pagamento
     PAYMENT_METHODS: {
+      boleto: { id: 'boleto', label: 'Boleto Bancário', icon: 'barcode' },
       pix: { id: 'pix', label: 'PIX', icon: 'zap' },
       cartao_credito: { id: 'cartao_credito', label: 'Cartão de Crédito', icon: 'credit-card' },
-      boleto: { id: 'boleto', label: 'Boleto Bancário', icon: 'barcode' },
       debito_automatico: { id: 'debito_automatico', label: 'Débito Automático', icon: 'refresh-cw' },
       transferencia: { id: 'transferencia', label: 'Transferência Bancária', icon: 'arrow-right-left' },
       dinheiro: { id: 'dinheiro', label: 'Dinheiro', icon: 'banknote' }
@@ -753,6 +753,50 @@
         const d = typeof dateVal === 'string' ? new Date(dateVal + 'T00:00:00') : new Date(dateVal);
         const days = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
         return days[d.getDay()] || '';
+      },
+
+      /**
+       * Gera estilo inline (fundo suave, borda e texto contrastado) a partir da cor hexadecimal da categoria
+       * @param {string} hexColor
+       * @returns {string}
+       */
+      getCategoryBadgeStyle(hexColor = '#059669') {
+        const raw = String(hexColor || '#059669').trim();
+        const clean = raw.replace('#', '');
+        let r = 5;
+        let g = 150;
+        let b = 105;
+
+        if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+          r = parseInt(clean.slice(0, 2), 16);
+          g = parseInt(clean.slice(2, 4), 16);
+          b = parseInt(clean.slice(4, 6), 16);
+        } else if (/^[0-9a-fA-F]{3}$/.test(clean)) {
+          r = parseInt(clean[0] + clean[0], 16);
+          g = parseInt(clean[1] + clean[1], 16);
+          b = parseInt(clean[2] + clean[2], 16);
+        }
+
+        const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+        const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        let textColor;
+
+        if (isDark) {
+          const tr = luminance < 0.45 ? Math.min(255, Math.round(r + (255 - r) * 0.45)) : r;
+          const tg = luminance < 0.45 ? Math.min(255, Math.round(g + (255 - g) * 0.45)) : g;
+          const tb = luminance < 0.45 ? Math.min(255, Math.round(b + (255 - b) * 0.45)) : b;
+          textColor = `rgb(${tr}, ${tg}, ${tb})`;
+        } else {
+          const factor = luminance > 0.62 ? 0.65 : luminance > 0.48 ? 0.82 : 1;
+          const tr = Math.round(r * factor);
+          const tg = Math.round(g * factor);
+          const tb = Math.round(b * factor);
+          textColor = `rgb(${tr}, ${tg}, ${tb})`;
+        }
+
+        const bgAlpha = isDark ? 0.2 : 0.13;
+        const borderAlpha = isDark ? 0.45 : 0.35;
+        return `background-color: rgba(${r}, ${g}, ${b}, ${bgAlpha}); color: ${textColor}; border-color: rgba(${r}, ${g}, ${b}, ${borderAlpha});`;
       },
 
       /**

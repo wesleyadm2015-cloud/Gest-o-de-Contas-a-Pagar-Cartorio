@@ -758,9 +758,16 @@
 
         const effectiveStatus = this.computeStatus({ dueDate, status, paymentDate });
         const relativeDate = window.AppConfig.utils.getRelativeDateInfo(dueDate, effectiveStatus);
+        const catDict = window.AppConfig.CATEGORIES || {};
+        const catValues = Object.values(catDict);
+        const catLower = String(category || '').trim().toLowerCase();
+        const catClean = catLower.replace(/^cat_/, '');
         const rawCatMeta =
-          (window.AppConfig.CATEGORIES && window.AppConfig.CATEGORIES[category]) ||
-          (window.AppConfig.CATEGORIES && Object.values(window.AppConfig.CATEGORIES)[0]);
+          catDict[category] ||
+          catValues.find((c) => String(c.id || '').toLowerCase() === catLower) ||
+          catValues.find((c) => String(c.id || '').toLowerCase().replace(/^cat_/, '') === catClean) ||
+          catValues.find((c) => String(c.name || c.label || '').trim().toLowerCase() === catLower) ||
+          catValues[0];
         const categoryMeta = rawCatMeta
           ? {
               ...rawCatMeta,
@@ -777,7 +784,7 @@
               color: '#059669',
               badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200'
             };
-        const paymentMeta = window.AppConfig.PAYMENT_METHODS[paymentMethod] || window.AppConfig.PAYMENT_METHODS.pix;
+        const paymentMeta = window.AppConfig.PAYMENT_METHODS[paymentMethod] || window.AppConfig.PAYMENT_METHODS.boleto;
         const statusMeta = window.AppConfig.STATUSES[effectiveStatus] || window.AppConfig.STATUSES.pendente;
         const invoiceStatus = (invoiceNumber || documentNumber) ? 'recebida' : (b.invoiceStatus || 'aguardando');
         const invoiceMeta = (window.AppConfig.INVOICE_STATUSES && window.AppConfig.INVOICE_STATUSES[invoiceStatus]) || { id: 'aguardando', label: 'Aguardando' };

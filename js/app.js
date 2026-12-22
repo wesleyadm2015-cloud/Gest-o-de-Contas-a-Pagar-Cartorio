@@ -3154,7 +3154,7 @@
         const dueDay = parseInt(document.getElementById('recurring-due-day').value, 10) || 1;
         const location = document.getElementById('recurring-location').value || 'LD';
         const category = document.getElementById('recurring-category').value || 'outros';
-        const paymentMethod = document.getElementById('recurring-payment-method')?.value || 'pix';
+        const paymentMethod = document.getElementById('recurring-payment-method')?.value || 'boleto';
         const notes = document.getElementById('recurring-notes')?.value.trim() || '';
 
         if (!description) {
@@ -3952,7 +3952,7 @@
       const dueDate = document.getElementById('bill-due-date').value;
       const category = document.getElementById('bill-category')?.value || (Object.keys(window.AppConfig.CATEGORIES || {})[0] || 'geral');
       const portalRubrica = document.getElementById('bill-portal-rubrica')?.value || '';
-      const paymentMethod = document.getElementById('bill-payment-method')?.value || 'pix';
+      const paymentMethod = document.getElementById('bill-payment-method')?.value || 'boleto';
       const invoiceNumber = document.getElementById('bill-invoice-number')?.value.trim() || '';
       const documentNumber = document.getElementById('bill-document-number')?.value.trim() || '';
       const status = document.getElementById('bill-status')?.value || 'pendente';
