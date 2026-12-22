@@ -87,20 +87,33 @@
         this.bindEvents();
         this.bindAuthEvents();
 
-        // 0. Antes de carregar dados, verifica sessão atual (e renova token se expirado)
+        // 0. Fallback imediato: abre o Modal de Redefinição de Senha se a URL tiver type=recovery
+        const urlHash = window.location.hash || '';
+        const urlSearch = window.location.search || '';
+        if (urlHash.includes('type=recovery') || urlSearch.includes('type=recovery')) {
+          this.openResetPasswordModal(null, false);
+        }
+
+        // Antes de carregar dados, verifica sessão atual (e renova token se expirado)
         const hasAuthUrlToken =
-          (window.location.hash || '').includes('access_token=') ||
-          (window.location.search || '').includes('token_hash=');
+          urlHash.includes('access_token=') ||
+          urlHash.includes('refresh_token=') ||
+          urlHash.includes('type=recovery') ||
+          urlHash.includes('type=signup') ||
+          urlHash.includes('type=invite') ||
+          urlHash.includes('type=email') ||
+          urlSearch.includes('token_hash=') ||
+          urlSearch.includes('code=') ||
+          urlSearch.includes('type=recovery') ||
+          urlSearch.includes('type=signup') ||
+          urlSearch.includes('type=invite') ||
+          urlSearch.includes('type=email') ||
+          urlHash.includes('error_description=') ||
+          urlSearch.includes('error_description=');
         if (window.AuthService && window.AuthService.isLiveConfigured && !hasAuthUrlToken) {
           const preCheck = await window.AuthService.ensureValidSession();
-          if (!preCheck.session) {
-            bootCompleted = true;
-            this._resetSessionState();
-            window.UIManager.showLoginScreen();
-            if (preCheck.expired) {
-              window.UIManager.showToast('Sua sessão expirou. Faça login novamente.', 'warning', 5500);
-            }
-            return;
+          if (preCheck.expired) {
+            window.UIManager.showToast('Sua sessão expirou. Faça login novamente.', 'warning', 5500);
           }
         }
 
@@ -122,7 +135,7 @@
             bootCompleted = true;
             this._resetSessionState();
             const isFirstAccess = Boolean(meta?.isFirstAccess || window.AuthService?.needsPasswordChange(user));
-            window.UIManager.showResetPasswordScreen(user, isFirstAccess);
+            this.openResetPasswordModal(user, isFirstAccess);
           }
         });
       } catch (err) {
@@ -133,7 +146,9 @@
         bootCompleted = true;
         // Garante que a tela de loading (#auth-boot-splash) SEMPRE seja ocultada
         if (document.documentElement.classList.contains('auth-state-booting')) {
-          if (window.AuthService && window.AuthService.isAuthenticated()) {
+          if (window.AuthService && window.AuthService.isRecoveryMode) {
+            this.openResetPasswordModal(window.AuthService.getCurrentUser(), window.AuthService.isFirstAccessValidation);
+          } else if (window.AuthService && window.AuthService.isAuthenticated()) {
             window.UIManager?.hideAuthScreen();
           } else {
             window.UIManager?.showLoginScreen();
@@ -141,6 +156,36 @@
           document.documentElement.classList.remove('auth-state-booting');
         }
       }
+    }
+
+    /**
+     * Exibe o Modal de Redefinição de Senha (#resetPasswordModal) ao clicar no link de recuperação/validação
+     * @param {Object|null} user
+     * @param {boolean} isFirstAccess
+     */
+    openResetPasswordModal(user = null, isFirstAccess = false) {
+      if (window.UIManager) {
+        window.UIManager.showLoginScreen();
+      }
+      const modal = document.getElementById('resetPasswordModal');
+      const newPassInput = document.getElementById('newPasswordInput');
+      const confirmPassInput = document.getElementById('confirmPasswordInput');
+      const msgEl = document.getElementById('resetPasswordMsg');
+
+      if (!modal) {
+        window.UIManager?.showResetPasswordScreen(user, isFirstAccess);
+        return;
+      }
+
+      if (newPassInput) newPassInput.value = '';
+      if (confirmPassInput) confirmPassInput.value = '';
+      if (msgEl) {
+        msgEl.textContent = '';
+        msgEl.style.display = 'none';
+      }
+
+      modal.style.display = 'flex';
+      setTimeout(() => newPassInput?.focus(), 60);
     }
 
     /**
@@ -4753,6 +4798,97 @@
           if (btnText) btnText.textContent = 'Salvar Senha e Entrar';
         }
       });
+
+      // 7b. Modal de Redefinição de Senha (#resetPasswordModal / #resetPasswordForm)
+      const resetForm = document.getElementById('resetPasswordForm');
+      if (resetForm) {
+        resetForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+
+          const newPassword = document.getElementById('newPasswordInput')?.value || '';
+          const confirmPassword = document.getElementById('confirmPasswordInput')?.value || '';
+          const msg = document.getElementById('resetPasswordMsg');
+          const btn = document.getElementById('saveNewPasswordBtn');
+
+          if (msg) msg.style.display = 'block';
+
+          if (newPassword.length < 6) {
+            if (msg) {
+              msg.style.color = '#dc2626';
+              msg.textContent = 'A nova senha deve ter no mínimo 6 caracteres.';
+            }
+            return;
+          }
+
+          if (newPassword !== confirmPassword) {
+            if (msg) {
+              msg.style.color = '#dc2626';
+              msg.textContent = 'As senhas não coincidem.';
+            }
+            return;
+          }
+
+          if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'Salvando...';
+          }
+
+          const supabaseClient = window.SupabaseConfig?.client || window.AuthService?._client;
+          if (!supabaseClient) {
+            if (msg) {
+              msg.style.color = '#dc2626';
+              msg.textContent = 'Cliente Supabase indisponível. Recarregue a página e tente novamente.';
+            }
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = 'Salvar Nova Senha';
+            }
+            return;
+          }
+
+          const { data, error } = await supabaseClient.auth.updateUser({
+            password: newPassword
+          });
+
+          if (error) {
+            if (msg) {
+              msg.style.color = '#dc2626';
+              msg.textContent = 'Erro ao atualizar senha: ' + error.message;
+            }
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = 'Salvar Nova Senha';
+            }
+          } else {
+            // Tenta limpar flag must_change_password sem bloquear o redirecionamento
+            try {
+              const uid = data?.user?.id || window.AuthService?.getCurrentUser()?.id;
+              if (uid) {
+                await supabaseClient
+                  .from('profiles')
+                  .update({ must_change_password: false, updated_at: new Date().toISOString() })
+                  .eq('id', uid);
+              }
+              await supabaseClient.auth.updateUser({ data: { must_change_password: false } });
+              if (window.AuthService) {
+                window.AuthService.isRecoveryMode = false;
+                window.AuthService.isFirstAccessValidation = false;
+              }
+            } catch {}
+
+            if (msg) {
+              msg.style.color = '#16a34a';
+              msg.textContent = 'Senha alterada com sucesso! Redirecionando...';
+            }
+            setTimeout(() => {
+              const modal = document.getElementById('resetPasswordModal');
+              if (modal) modal.style.display = 'none';
+              window.history.replaceState(null, '', window.location.pathname); // limpa o token da URL
+              window.location.reload();
+            }, 1500);
+          }
+        });
+      }
 
       // 8. Botão Superior de Alterar Senha (disponível para Master e Operador)
       document.getElementById('btn-header-change-password')?.addEventListener('click', () => {

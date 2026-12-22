@@ -314,7 +314,24 @@
         return;
       }
 
-      // 1b. Suporte a links de confirmação via token_hash (ex: ?token_hash=...&type=signup)
+      // 1b. Suporte a links de confirmação via token_hash (ex: ?token_hash=...&type=signup|recovery) ou PKCE (?code=...)
+      const authCode = searchParams.get('code');
+      if (authCode && typeof this._client.auth.exchangeCodeForSession === 'function') {
+        try {
+          const { error: codeErr } = await this._client.auth.exchangeCodeForSession(authCode);
+          if (codeErr) {
+            console.warn('[AuthService] Falha ao validar code PKCE da URL:', codeErr.message);
+          } else {
+            if (isRecoveryUrl || isEmailValidationUrl) {
+              this.isRecoveryMode = true;
+            }
+            history.replaceState(null, null, window.location.pathname);
+          }
+        } catch (codeCatchErr) {
+          console.warn('[AuthService] Erro inesperado ao trocar code PKCE:', codeCatchErr);
+        }
+      }
+
       const tokenHash = searchParams.get('token_hash');
       const tokenType = searchParams.get('type');
       if (tokenHash && tokenType && typeof this._client.auth.verifyOtp === 'function') {

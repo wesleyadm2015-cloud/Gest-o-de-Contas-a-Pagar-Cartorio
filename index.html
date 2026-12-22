@@ -3623,6 +3623,35 @@
 
   </div> <!-- FIM DO #app-wrapper (CONTEÚDO PRINCIPAL BLOQUEADO) -->
 
+  <!-- Modal de Redefinição de Senha -->
+  <div id="resetPasswordModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 9999; align-items: center; justify-content: center;">
+    <div style="background: #fff; padding: 24px; border-radius: 10px; width: 100%; max-width: 380px; box-shadow: 0 10px 25px rgba(0,0,0,0.2);">
+      <h2 style="margin-top: 0; font-size: 1.25rem; color: #1e293b;">Criar Nova Senha</h2>
+      <p style="font-size: 0.9rem; color: #64748b;">Digite sua nova senha abaixo para acessar o sistema.</p>
+
+      <form id="resetPasswordForm">
+        <div style="margin-bottom: 12px;">
+          <label for="newPasswordInput" style="display: block; font-size: 0.85rem; margin-bottom: 4px;">Nova senha</label>
+          <input type="password" id="newPasswordInput" required minlength="6" placeholder="Mínimo 6 caracteres"
+            style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box;">
+        </div>
+
+        <div style="margin-bottom: 16px;">
+          <label for="confirmPasswordInput" style="display: block; font-size: 0.85rem; margin-bottom: 4px;">Confirmar nova senha</label>
+          <input type="password" id="confirmPasswordInput" required minlength="6" placeholder="Repita a senha"
+            style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box;">
+        </div>
+
+        <p id="resetPasswordMsg" style="font-size: 0.85rem; margin-bottom: 12px; display: none;"></p>
+
+        <button type="submit" id="saveNewPasswordBtn"
+          style="width: 100%; padding: 10px; background: #2563eb; color: #fff; border: none; border-radius: 6px; font-weight: 600; cursor: pointer;">
+          Salvar Nova Senha
+        </button>
+      </form>
+    </div>
+  </div>
+
   <!-- ========================================================================= -->
   <!-- CONTAINER DE NOTIFICAÇÕES TOAST (FLUTUANTE)                               -->
   <!-- ========================================================================= -->
@@ -3631,16 +3660,16 @@
   <!-- ========================================================================= -->
   <!-- SCRIPTS DA APLICAÇÃO (CARREGADOS NA ORDEM DE DEPENDÊNCIA)                 -->
   <!-- ========================================================================= -->
-  <script src="./js/supabaseConfig.js?v=20261221_remove_situacao"></script>
-  <script src="./js/authService.js?v=20261221_remove_situacao"></script>
-  <script src="./js/config.js?v=20261221_remove_situacao"></script>
-  <script src="./js/mockData.js?v=20261221_remove_situacao"></script>
-  <script src="./js/storage.js?v=20261221_remove_situacao"></script>
-  <script src="./js/billService.js?v=20261221_remove_situacao"></script>
-  <script src="./js/chartService.js?v=20261221_remove_situacao"></script>
-  <script src="./js/exportService.js?v=20261221_remove_situacao"></script>
-  <script src="./js/ui.js?v=20261221_remove_situacao"></script>
-  <script src="./js/app.js?v=20261221_remove_situacao"></script>
+  <script src="./js/supabaseConfig.js?v=20261221_reset_password_v2"></script>
+  <script src="./js/authService.js?v=20261221_reset_password_v2"></script>
+  <script src="./js/config.js?v=20261221_reset_password_v2"></script>
+  <script src="./js/mockData.js?v=20261221_reset_password_v2"></script>
+  <script src="./js/storage.js?v=20261221_reset_password_v2"></script>
+  <script src="./js/billService.js?v=20261221_reset_password_v2"></script>
+  <script src="./js/chartService.js?v=20261221_reset_password_v2"></script>
+  <script src="./js/exportService.js?v=20261221_reset_password_v2"></script>
+  <script src="./js/ui.js?v=20261221_reset_password_v2"></script>
+  <script src="./js/app.js?v=20261221_reset_password_v2"></script>
 
 </body>
 </html>
