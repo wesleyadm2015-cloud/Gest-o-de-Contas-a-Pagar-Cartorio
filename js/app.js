@@ -3500,11 +3500,9 @@
           const reportRubricaSel = document.getElementById('portal-report-rubrica');
           const reportStartInput = document.getElementById('portal-report-start');
           const reportEndInput = document.getElementById('portal-report-end');
-          const reportStatusSel = document.getElementById('portal-report-status');
           if (reportRubricaSel) reportRubricaSel.value = rubricaId;
           if (reportStartInput) reportStartInput.value = startDate;
           if (reportEndInput) reportEndInput.value = endDate;
-          if (reportStatusSel) reportStatusSel.value = this.portalFilters.status || 'todos';
 
           this._openPortalAccountReport({
             rubricaId,
@@ -3521,7 +3519,7 @@
         const rubricaId = document.getElementById('portal-report-rubrica')?.value || 'todas';
         const startDate = document.getElementById('portal-report-start')?.value || '';
         const endDate = document.getElementById('portal-report-end')?.value || '';
-        const status = document.getElementById('portal-report-status')?.value || 'todos';
+        const status = this.portalFilters.status || 'todos';
 
         if (!startDate || !endDate) {
           window.UIManager.showToast('Informe a Data Inicial e a Data Final do período desejado.', 'warning');
@@ -3548,7 +3546,7 @@
         const rubricaId = document.getElementById('portal-report-rubrica')?.value || 'todas';
         const startDate = document.getElementById('portal-report-start')?.value || '';
         const endDate = document.getElementById('portal-report-end')?.value || '';
-        const status = document.getElementById('portal-report-status')?.value || 'todos';
+        const status = this.portalFilters.status || 'todos';
 
         if (!startDate || !endDate) {
           window.UIManager.showToast('Informe a Data Inicial e a Data Final para exportar o CSV.', 'warning');
