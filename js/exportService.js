@@ -131,8 +131,14 @@
       const today = window.AppConfig.utils.toISODateString();
       const dateFormatted = window.AppConfig.utils.formatDate(today);
       const isCategoryReport = Boolean(options.isCategoryReport);
+      const isPortalReport = Boolean(options.isPortalReport);
       const catLabel = (options.categoryLabel || '').toUpperCase();
       const periodLabel = options.periodLabel || '';
+      const portalRubricas = window.AppConfig.PORTAL_TJSP_RUBRICAS || [];
+      const portalTotals =
+        window.BillService && typeof window.BillService.getPortalTotalsFromBills === 'function'
+          ? window.BillService.getPortalTotalsFromBills(bills || [])
+          : { rows: [], totalCount: 0, totalPaid: 0, totalPending: 0, grandTotal: 0 };
 
       let text = `==================================================\n`;
       text += `🏛️ 2º OFICIAL DE REGISTRO DE IMÓVEIS, RTD E RCPJ DE SJC\n`;
@@ -164,7 +170,9 @@
           const num = String(idx + 1).padStart(2, '0');
           const loc = b.location === 'CG' ? 'LD' : (b.location || 'LD');
           const tipo = b.expenseType === 'variavel' ? 'V' : 'F';
-          const cat = (b.categoryMeta && b.categoryMeta.label) || b.category || 'Outros';
+          const cat = isPortalReport
+            ? (b.portalRubricaLabel || portalRubricas.find((r) => r.id === b.portalRubrica)?.label || b.portalRubrica || (b.categoryMeta && b.categoryMeta.label) || b.category || 'Outros')
+            : ((b.categoryMeta && b.categoryMeta.label) || b.category || 'Outros');
           const val = window.AppConfig.utils.formatBRL(b.amount);
           const venc = window.AppConfig.utils.formatDate(b.dueDate);
           const pag = b.effectiveStatus === 'pago' && b.paymentDate
@@ -191,6 +199,13 @@
       text += `• ✅ Contas Pagas: ${window.AppConfig.utils.formatBRL(totalPaid)} (${paidBills.length} conta(s) - ${pctPaid}%)\n`;
       text += `• ⏳ Contas Aguardando Pagamento: ${window.AppConfig.utils.formatBRL(totalPending)} (${pendingBills.length} conta(s)${overdueBills.length > 0 ? `, sendo ${overdueBills.length} atrasada(s)` : ''})\n`;
       text += `• 💼 Total Geral: ${window.AppConfig.utils.formatBRL(totalAmount)} (${bills.length} conta(s))\n`;
+      if (isPortalReport || portalTotals.rows.length > 0) {
+        text += `\n🏛️ TOTAIS POR CONTA / CATEGORIA DO PORTAL TJSP:\n`;
+        portalTotals.rows.forEach((r) => {
+          text += `• ${r.rubricaLabel}: ${window.AppConfig.utils.formatBRL(r.total)} (${r.count} lançamento(s) | Pago: ${window.AppConfig.utils.formatBRL(r.paidTotal)} | A Pagar: ${window.AppConfig.utils.formatBRL(r.pendingTotal)})\n`;
+        });
+        text += `• TOTAL PORTAL TJSP: ${window.AppConfig.utils.formatBRL(portalTotals.grandTotal)} (${portalTotals.totalCount} lançamento(s) em ${portalTotals.rows.length} conta(s))\n`;
+      }
       text += `\n🏢 TOTAIS ${isCategoryReport ? `DA CATEGORIA "${catLabel}" ` : ''}POR UNIDADE (LD, REC, SE):\n`;
       ['LD', 'REC', 'SE'].forEach((loc) => {
         const locBills = bills.filter((b) => (b.location === 'CG' ? 'LD' : (b.location || 'LD')) === loc);
@@ -280,8 +295,15 @@
       const format = window.AppConfig.utils.formatBRL;
 
       const isCategoryReport = Boolean(options.isCategoryReport);
+      const isPortalReport = Boolean(options.isPortalReport);
       const categoryLabel = (options.categoryLabel || '').toUpperCase();
       const periodLabel = options.periodLabel || options.monthLabel || 'Período Vigente';
+      const portalRubricas = window.AppConfig.PORTAL_TJSP_RUBRICAS || [];
+      const portalTotals =
+        window.BillService && typeof window.BillService.getPortalTotalsFromBills === 'function'
+          ? window.BillService.getPortalTotalsFromBills(bills || [])
+          : { rows: [], totalCount: 0, totalPaid: 0, totalPending: 0, grandTotal: 0 };
+      const showPortalTotals = isPortalReport || portalTotals.rows.length > 0;
 
       let filename = 'relatorio_despesas.pdf';
       if (isCategoryReport && options.categoryLabel) {
@@ -331,10 +353,18 @@
         doc.setTextColor(6, 78, 59);
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(12);
-        const reportTitle = isCategoryReport
+        const reportTitle = isPortalReport
+          ? `RELATÓRIO PORTAL EXTRAJUDICIAL TJSP: ${categoryLabel}`
+          : isCategoryReport
           ? `RELATÓRIO INDEPENDENTE DE DESPESAS: CATEGORIA ${categoryLabel}`
           : 'RELATÓRIO DE DESPESAS PARA PAGAR';
         doc.text(reportTitle, margin, 36.5);
+        if (periodLabel) {
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7.5);
+          doc.setTextColor(71, 85, 105);
+          doc.text(`Período: ${periodLabel}`, pageWidth - margin, 36.5, { align: 'right' });
+        }
 
         // 3. Totais Financeiros (Cards de Resumo)
         const totalAmount = bills.reduce((acc, b) => acc + (Number(b.amount) || 0), 0);
@@ -397,13 +427,15 @@
         // 4. Tabela Detalhada com AutoTable
         const tableStartY = cardY + cardHeight + 4;
         const tableHeaders = [
-          ['#', 'Local', 'Tipo', 'Descrição da Despesa', 'Categoria', 'Vencimento', 'Situação / Pgto', 'NF / Doc', 'Valor (R$)']
+          ['#', 'Local', 'Tipo', 'Descrição da Despesa', isPortalReport ? 'Conta / Categoria TJSP' : 'Categoria', 'Vencimento', 'Situação / Pgto', 'NF / Doc', 'Valor (R$)']
         ];
 
         const tableBody = bills.map((b, idx) => {
           const loc = b.location === 'CG' ? 'LD' : (b.location || 'LD');
           const tipo = b.expenseType === 'variavel' ? 'V' : 'F';
-          const cat = (b.categoryMeta && b.categoryMeta.label) || b.category || 'Outros';
+          const cat = isPortalReport
+            ? (b.portalRubricaLabel || portalRubricas.find((r) => r.id === b.portalRubrica)?.label || b.portalRubrica || (b.categoryMeta && b.categoryMeta.label) || b.category || 'Outros')
+            : ((b.categoryMeta && b.categoryMeta.label) || b.category || 'Outros');
           const venc = window.AppConfig.utils.formatDate(b.dueDate);
           let situacao = 'Aguardando Pagamento';
           if (b.effectiveStatus === 'pago') {
@@ -455,7 +487,7 @@
             1: { halign: 'center', cellWidth: 12, fontStyle: 'bold' }, // Local
             2: { halign: 'center', cellWidth: 10 }, // Tipo
             3: { cellWidth: 'auto', fontStyle: 'bold' }, // Descrição
-            4: { cellWidth: 26 }, // Categoria
+            4: { cellWidth: isPortalReport ? 38 : 26 }, // Categoria / Conta TJSP
             5: { halign: 'center', cellWidth: 20 }, // Vencimento
             6: { halign: 'center', cellWidth: 28 }, // Situação
             7: { halign: 'center', cellWidth: 22 }, // NF / Doc
@@ -494,6 +526,94 @@
             doc.text('2º Oficial de Registro de Imóveis de São José dos Campos - SP • Documento Oficial Interno', margin, pageHeight - 3);
           }
         });
+
+        // 5. Tabela Consolidada de Totais por Conta / Categoria do Portal TJSP
+        if (showPortalTotals && portalTotals.rows.length > 0) {
+          let summaryY = (doc.lastAutoTable?.finalY || tableStartY) + 7;
+          if (summaryY > pageHeight - 38) {
+            doc.addPage();
+            summaryY = 14;
+          }
+
+          doc.setTextColor(30, 58, 138); // indigo-900
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(9.5);
+          doc.text('TOTAIS POR CONTA / CATEGORIA DO PORTAL TJSP', margin, summaryY);
+
+          const portalSummaryHeaders = [
+            ['Grupo', 'Conta / Categoria do Portal TJSP', 'Qtd', 'Pago (R$)', 'A Pagar (R$)', 'Total (R$)']
+          ];
+          const portalSummaryBody = portalTotals.rows.map((r) => [
+            r.groupShortLabel || '',
+            r.rubricaLabel || r.rubricaId,
+            String(r.count),
+            format(r.paidTotal),
+            format(r.pendingTotal),
+            format(r.total)
+          ]);
+          portalSummaryBody.push([
+            'TOTAL',
+            `Total Apurado no Portal TJSP (${portalTotals.rows.length} ${portalTotals.rows.length === 1 ? 'conta' : 'contas'})`,
+            String(portalTotals.totalCount),
+            format(portalTotals.totalPaid),
+            format(portalTotals.totalPending),
+            format(portalTotals.grandTotal)
+          ]);
+
+          const totalRowIdx = portalSummaryBody.length - 1;
+          doc.autoTable({
+            head: portalSummaryHeaders,
+            body: portalSummaryBody,
+            startY: summaryY + 2.5,
+            margin: { left: margin, right: margin, bottom: 14 },
+            theme: 'striped',
+            styles: {
+              font: 'helvetica',
+              fontSize: 7.5,
+              cellPadding: 2,
+              overflow: 'linebreak',
+              valign: 'middle'
+            },
+            headStyles: {
+              fillColor: [49, 46, 129], // #312e81 (indigo-900)
+              textColor: [255, 255, 255],
+              fontStyle: 'bold',
+              halign: 'left'
+            },
+            columnStyles: {
+              0: { cellWidth: 26, fontStyle: 'bold' },
+              1: { cellWidth: 'auto', fontStyle: 'bold' },
+              2: { halign: 'center', cellWidth: 12 },
+              3: { halign: 'right', cellWidth: 26 },
+              4: { halign: 'right', cellWidth: 26 },
+              5: { halign: 'right', cellWidth: 28, fontStyle: 'bold' }
+            },
+            didParseCell: function (data) {
+              if (data.section === 'body' && data.row.index === totalRowIdx) {
+                data.cell.styles.fillColor = [224, 231, 255]; // #e0e7ff
+                data.cell.styles.textColor = [30, 27, 75]; // #1e1b4b
+                data.cell.styles.fontStyle = 'bold';
+              } else if (data.section === 'body' && data.column.index === 3) {
+                data.cell.styles.textColor = [5, 150, 105];
+              } else if (data.section === 'body' && data.column.index === 4) {
+                data.cell.styles.textColor = [180, 83, 9];
+              }
+            },
+            didDrawPage: function (data) {
+              const str = `Página ${data.pageNumber}`;
+              doc.setFont('helvetica', 'normal');
+              doc.setFontSize(7);
+              doc.setTextColor(115, 115, 115);
+              doc.setDrawColor(220, 220, 220);
+              doc.line(margin, pageHeight - 10, pageWidth - margin, pageHeight - 10);
+              doc.setFont('helvetica', 'bold');
+              doc.text('LEGENDA: LD - LIVRO DIÁRIO  •  REC - RECOLHIMENTO SEMANAL  •  SE - SAÍDA EXTRA', margin, pageHeight - 6.5);
+              doc.setFont('helvetica', 'normal');
+              doc.text(str, pageWidth - margin, pageHeight - 6.5, { align: 'right' });
+              doc.text('2º Oficial de Registro de Imóveis de São José dos Campos - SP • Documento Oficial Interno', margin, pageHeight - 3);
+            }
+          });
+        }
 
         const dataUri = doc.output('datauristring');
         const base64 = dataUri.split(',')[1] || '';

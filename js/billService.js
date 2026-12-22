@@ -480,6 +480,77 @@
     }
 
     /**
+     * Consolida totais por Conta / Categoria do Portal Extrajudicial TJSP a partir de qualquer lista de contas
+     * Mantém a sequência numerada oficial definida em PORTAL_TJSP_RUBRICAS
+     * @param {Array<Object>} bills
+     * @returns {{ rows: Array<Object>, totalCount: number, totalPaid: number, totalPending: number, grandTotal: number }}
+     */
+    getPortalTotalsFromBills(bills = []) {
+      const rubricas = window.AppConfig.PORTAL_TJSP_RUBRICAS || [];
+      const groupsMeta = window.AppConfig.PORTAL_TJSP_GROUPS || {};
+      const orderIndex = {};
+      rubricas.forEach((r, i) => {
+        orderIndex[r.id] = i;
+      });
+
+      const linked = this.getPortalLinkedBills(bills);
+      const map = {};
+
+      linked.forEach((b) => {
+        const rId = b.portalRubrica;
+        if (!map[rId]) {
+          const rMeta = rubricas.find((r) => r.id === rId);
+          const gKey = rMeta ? rMeta.group : (b.portalGroupId || 'outras');
+          const gMeta = groupsMeta[gKey] || {
+            id: gKey,
+            label: '2. Outras Despesas',
+            shortLabel: 'Outras Despesas',
+            badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200'
+          };
+          map[rId] = {
+            rubricaId: rId,
+            rubricaLabel: rMeta?.label || b.portalRubricaLabel || `${rId} - Conta Portal TJSP`,
+            groupId: gMeta.id,
+            groupLabel: gMeta.label,
+            groupShortLabel: gMeta.shortLabel,
+            groupBadgeClass: gMeta.badgeClass,
+            count: 0,
+            paidCount: 0,
+            pendingCount: 0,
+            paidTotal: 0,
+            pendingTotal: 0,
+            total: 0
+          };
+        }
+        const amt = Number(b.amount) || 0;
+        map[rId].count += 1;
+        map[rId].total += amt;
+        if (b.effectiveStatus === 'pago') {
+          map[rId].paidCount += 1;
+          map[rId].paidTotal += amt;
+        } else {
+          map[rId].pendingCount += 1;
+          map[rId].pendingTotal += amt;
+        }
+      });
+
+      const rows = Object.values(map).sort((a, b) => {
+        const ia = a.rubricaId in orderIndex ? orderIndex[a.rubricaId] : 9999;
+        const ib = b.rubricaId in orderIndex ? orderIndex[b.rubricaId] : 9999;
+        if (ia !== ib) return ia - ib;
+        return String(a.rubricaId).localeCompare(String(b.rubricaId));
+      });
+
+      return {
+        rows,
+        totalCount: rows.reduce((s, r) => s + r.count, 0),
+        totalPaid: rows.reduce((s, r) => s + r.paidTotal, 0),
+        totalPending: rows.reduce((s, r) => s + r.pendingTotal, 0),
+        grandTotal: rows.reduce((s, r) => s + r.total, 0)
+      };
+    }
+
+    /**
      * Filtra lançamentos do Portal Extrajudicial TJSP por competência (YYYY-MM), status, grupo e busca
      * @param {Array<Object>} entries
      * @param {Object} filters

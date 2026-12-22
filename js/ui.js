@@ -1852,6 +1852,7 @@
       if (!modal || !bodyEl) return;
 
       const isCategoryReport = Boolean(nextOptions.isCategoryReport);
+      const isPortalReport = Boolean(nextOptions.isPortalReport);
       const isMonth = Boolean(nextOptions.isMonthReport);
       const monthLabel = nextOptions.monthLabel || '';
       
@@ -1876,6 +1877,14 @@
         targetYear: nextOptions.year,
         targetMonth: nextOptions.monthIndex
       });
+
+      // Consolidação de totais por Conta / Categoria do Portal Extrajudicial TJSP
+      const portalRubricasList = window.AppConfig.PORTAL_TJSP_RUBRICAS || [];
+      const portalTotals =
+        typeof window.BillService.getPortalTotalsFromBills === 'function'
+          ? window.BillService.getPortalTotalsFromBills(enriched)
+          : { rows: [], totalCount: 0, totalPaid: 0, totalPending: 0, grandTotal: 0 };
+      const showPortalTotals = isPortalReport || portalTotals.rows.length > 0;
 
       // Cálculos consolidados dos saldos das despesas
       const totalAmount = enriched.reduce((acc, b) => acc + (Number(b.amount) || 0), 0);
@@ -1988,7 +1997,7 @@
                       <th class="py-2.5 px-3 text-center w-12">Local</th>
                       <th class="py-2.5 px-3 text-center w-12">Tipo</th>
                       <th class="py-2.5 px-3">Descrição da Despesa</th>
-                      <th class="py-2.5 px-3">Categoria</th>
+                      <th class="py-2.5 px-3">${isPortalReport ? 'Conta / Categoria TJSP' : 'Categoria'}</th>
                       <th class="py-2.5 px-3 text-center">Vencimento</th>
                       <th class="py-2.5 px-3 text-center">Situação / Pagamento</th>
                       <th class="py-2.5 px-3 text-center">NF / Doc</th>
@@ -2034,8 +2043,12 @@
                                   <div class="font-bold text-slate-900 dark:text-slate-100">${b.description}</div>
                                   ${b.notes ? `<div class="text-[10px] text-slate-400 truncate max-w-xs mt-0.5">${b.notes}</div>` : ''}
                                 </td>
-                                <td class="py-2 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                                  ${b.categoryMeta?.label || b.category || 'Outros'}
+                                <td class="py-2 px-3 text-slate-600 dark:text-slate-300 ${isPortalReport ? '' : 'whitespace-nowrap'}">
+                                  ${
+                                    isPortalReport
+                                      ? (b.portalRubricaLabel || portalRubricasList.find((r) => r.id === b.portalRubrica)?.label || b.portalRubrica || b.categoryMeta?.label || b.category || 'Outros')
+                                      : (b.categoryMeta?.label || b.category || 'Outros')
+                                  }
                                 </td>
                                 <td class="py-2 px-3 text-center tabular-nums whitespace-nowrap">
                                   ${window.AppConfig.utils.formatDate(b.dueDate)}
@@ -2077,6 +2090,81 @@
               </div>
             </div>
           </div>
+
+          ${
+            showPortalTotals
+              ? `
+                <!-- 2. TOTAIS CONSOLIDADOS POR CONTA / CATEGORIA DO PORTAL EXTRAJUDICIAL (TJSP) -->
+                <div class="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+                    <h5 class="font-extrabold text-indigo-900 dark:text-indigo-200 text-xs uppercase tracking-wider flex items-center gap-1.5">
+                      <i data-lucide="landmark" class="w-4 h-4 text-indigo-600"></i>
+                      <span>Totais por Conta / Categoria do Portal TJSP</span>
+                    </h5>
+                    <span class="text-[11px] text-slate-500">
+                      ${portalTotals.rows.length} ${portalTotals.rows.length === 1 ? 'conta do Portal TJSP apurada' : 'contas do Portal TJSP apuradas'} no período
+                    </span>
+                  </div>
+
+                  <div class="border border-indigo-200/80 dark:border-indigo-900/60 rounded-xl overflow-hidden shadow-2xs bg-white dark:bg-slate-900">
+                    <div class="overflow-x-auto">
+                      <table class="w-full text-xs text-left">
+                        <thead class="bg-indigo-50/90 dark:bg-indigo-950/50 text-indigo-900 dark:text-indigo-200 border-b border-indigo-200/80 dark:border-indigo-900/60 uppercase text-[10px] font-extrabold tracking-wider">
+                          <tr>
+                            <th class="py-2 px-3 whitespace-nowrap">Grupo</th>
+                            <th class="py-2 px-3">Conta / Categoria do Portal TJSP</th>
+                            <th class="py-2 px-3 text-center whitespace-nowrap">Qtd</th>
+                            <th class="py-2 px-3 text-right whitespace-nowrap">Pago</th>
+                            <th class="py-2 px-3 text-right whitespace-nowrap">A Pagar</th>
+                            <th class="py-2 px-3 text-right whitespace-nowrap">Total da Conta</th>
+                          </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
+                          ${
+                            portalTotals.rows.length === 0
+                              ? `<tr>
+                                   <td colspan="6" class="py-4 px-3 text-center text-slate-400">
+                                     Nenhuma conta/categoria do Portal TJSP vinculada neste período.
+                                   </td>
+                                 </tr>`
+                              : portalTotals.rows
+                                  .map(
+                                    (r) => `
+                                      <tr class="hover:bg-indigo-50/40 dark:hover:bg-slate-800/40">
+                                        <td class="py-2 px-3 whitespace-nowrap">
+                                          <span class="inline-block px-2 py-0.5 rounded text-[10px] font-bold border ${r.groupBadgeClass}">
+                                            ${r.groupShortLabel}
+                                          </span>
+                                        </td>
+                                        <td class="py-2 px-3 font-bold text-slate-900 dark:text-white">${r.rubricaLabel}</td>
+                                        <td class="py-2 px-3 text-center tabular-nums font-bold text-indigo-700 dark:text-indigo-300">${r.count}</td>
+                                        <td class="py-2 px-3 text-right tabular-nums text-emerald-700 dark:text-emerald-400 font-semibold">${window.AppConfig.utils.formatBRL(r.paidTotal)}</td>
+                                        <td class="py-2 px-3 text-right tabular-nums text-amber-700 dark:text-amber-400 font-semibold">${window.AppConfig.utils.formatBRL(r.pendingTotal)}</td>
+                                        <td class="py-2 px-3 text-right tabular-nums font-black text-slate-900 dark:text-white">${window.AppConfig.utils.formatBRL(r.total)}</td>
+                                      </tr>
+                                    `
+                                  )
+                                  .join('') +
+                                `
+                                  <tr class="bg-indigo-50/80 dark:bg-indigo-950/50 border-t-2 border-indigo-200 dark:border-indigo-800 font-extrabold text-indigo-950 dark:text-white">
+                                    <td colspan="2" class="py-2.5 px-3 uppercase text-[11px]">
+                                      TOTAL APURADO POR CONTA / CATEGORIA DO PORTAL TJSP (${portalTotals.rows.length} ${portalTotals.rows.length === 1 ? 'conta' : 'contas'})
+                                    </td>
+                                    <td class="py-2.5 px-3 text-center tabular-nums">${portalTotals.totalCount}</td>
+                                    <td class="py-2.5 px-3 text-right tabular-nums text-emerald-700 dark:text-emerald-300">${window.AppConfig.utils.formatBRL(portalTotals.totalPaid)}</td>
+                                    <td class="py-2.5 px-3 text-right tabular-nums text-amber-700 dark:text-amber-300">${window.AppConfig.utils.formatBRL(portalTotals.totalPending)}</td>
+                                    <td class="py-2.5 px-3 text-right tabular-nums text-sm">${window.AppConfig.utils.formatBRL(portalTotals.grandTotal)}</td>
+                                  </tr>
+                                `
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              `
+              : ''
+          }
 
           <!-- 3. RESUMO DE CONTAS PAGAS E AGUARDANDO PAGAMENTO (PARTE DE BAIXO) -->
           <div class="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">

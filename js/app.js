@@ -3876,6 +3876,7 @@
 
       window.UIManager.openStatementModal(matchingBills, kpis, {
         isCategoryReport: true,
+        isPortalReport: true,
         category: rubricaId,
         categoryLabel: rubricaLabel,
         periodLabel,
