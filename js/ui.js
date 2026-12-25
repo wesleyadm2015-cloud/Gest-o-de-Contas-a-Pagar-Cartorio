@@ -342,10 +342,10 @@
                   </div>
                 </td>
 
-                <!-- Descrição & Observação (Espaço Amplo) -->
-                <td class="col-description py-2 px-3">
-                  <div class="flex flex-col">
-                    <span class="font-semibold text-xs sm:text-sm text-slate-900 dark:text-slate-100 leading-snug">
+                <!-- Descrição & Observação -->
+                <td class="col-description py-2 px-2">
+                  <div class="flex flex-col min-w-0">
+                    <span class="font-semibold text-xs text-slate-900 dark:text-slate-100 leading-snug break-words">
                       ${bill.description}
                     </span>
                     ${
@@ -359,51 +359,51 @@
                 </td>
 
                 <!-- Nota Fiscal / Documento (NF / Doc) com Botão para Adicionar / Editar Números -->
-                <td class="py-2 px-2 whitespace-nowrap text-center">
+                <td class="py-2 px-1.5 whitespace-nowrap text-left">
                   ${
                     bill.invoiceNumber || bill.documentNumber
                       ? `
-                        <div class="flex items-center justify-between gap-1.5 group/nf">
-                          <div class="flex flex-col gap-0.5">
+                        <div class="flex items-center justify-between gap-1 group/nf w-full">
+                          <div class="flex flex-col gap-0.5 min-w-0">
                             ${
                               bill.invoiceNumber
-                                ? `<div class="flex items-center gap-1.5 text-xs text-slate-800 dark:text-slate-200" title="Número da Nota Fiscal: ${bill.invoiceNumber}">
-                                     <span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                ? `<div class="flex items-center gap-1 text-[11px] text-slate-800 dark:text-slate-200" title="Número da Nota Fiscal: ${bill.invoiceNumber}">
+                                     <span class="inline-flex items-center px-1 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shrink-0">
                                        NF
                                      </span>
-                                     <span class="font-semibold tabular-nums">${bill.invoiceNumber}</span>
+                                     <span class="font-semibold tabular-nums truncate max-w-[74px] 2xl:max-w-[115px]">${bill.invoiceNumber}</span>
                                    </div>`
                                 : ''
                             }
                             ${
                               bill.documentNumber
-                                ? `<div class="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400" title="Número do Documento: ${bill.documentNumber}">
-                                     <span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-semibold uppercase tracking-wider bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                                ? `<div class="flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-400" title="Número do Documento: ${bill.documentNumber}">
+                                     <span class="inline-flex items-center px-1 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0">
                                        Doc
                                      </span>
-                                     <span class="tabular-nums">${bill.documentNumber}</span>
+                                     <span class="tabular-nums truncate max-w-[74px] 2xl:max-w-[115px]">${bill.documentNumber}</span>
                                    </div>`
                                 : ''
                             }
                           </div>
                           <button
                             type="button"
-                            class="btn-quick-edit-nf p-1 text-slate-400 hover:text-emerald-700 hover:bg-emerald-100/70 dark:hover:bg-slate-800 rounded transition-colors"
+                            class="btn-quick-edit-nf p-0.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-100/70 dark:hover:bg-slate-800 rounded transition-colors shrink-0"
                             data-id="${bill.id}"
                             title="Editar Nota Fiscal ou Documento"
                           >
-                            <i data-lucide="edit-2" class="w-3.5 h-3.5"></i>
+                            <i data-lucide="edit-2" class="w-3 h-3"></i>
                           </button>
                         </div>
                       `
                       : `
                         <button
                           type="button"
-                          class="btn-quick-edit-nf btn-quick-nf-waiting inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200/90 dark:border-amber-800/70 transition-all hover:scale-105 active:scale-95 shadow-2xs cursor-pointer"
+                          class="btn-quick-edit-nf btn-quick-nf-waiting inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200/90 dark:border-amber-800/70 transition-all hover:scale-105 active:scale-95 shadow-2xs cursor-pointer"
                           data-id="${bill.id}"
                           title="Aguardando Nota Fiscal ou Documento. Clique para lançar os números."
                         >
-                          <i data-lucide="clock" class="w-3 h-3 text-amber-600 dark:text-amber-400"></i>
+                          <i data-lucide="clock" class="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0"></i>
                           <span>Aguardando</span>
                         </button>
                       `
@@ -426,18 +426,19 @@
                 </td>
 
                 <!-- Categoria -->
-                <td class="py-2 px-2 whitespace-nowrap">
+                <td class="py-2 px-1.5 whitespace-nowrap">
                   <span
-                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border"
+                    class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-semibold border max-w-[125px] 2xl:max-w-[180px]"
                     style="${window.AppConfig.utils.getCategoryBadgeStyle(bill.categoryMeta.color)}"
+                    title="${bill.categoryMeta.label}"
                   >
-                    <i data-lucide="${bill.categoryMeta.icon}" class="w-3 h-3"></i>
-                    ${bill.categoryMeta.label}
+                    <i data-lucide="${bill.categoryMeta.icon}" class="w-3 h-3 shrink-0"></i>
+                    <span class="truncate">${bill.categoryMeta.label}</span>
                   </span>
                 </td>
 
                 <!-- Vencimento & Data Relativa -->
-                <td class="py-2 px-2 whitespace-nowrap">
+                <td class="py-2 px-1.5 whitespace-nowrap">
                   <div class="flex flex-col">
                     <span class="text-xs font-semibold tabular-nums ${dueBadgeClass}">
                       ${bill.relativeDate.type === 'today' ? '<i data-lucide="clock" class="w-3 h-3 inline animate-pulse mr-1"></i>' : ''}
@@ -458,8 +459,8 @@
                 </td>
 
                 <!-- Data de Pagamento: Segmentada (Dia, Mês e Ano Independentes + Calendário) -->
-                <td class="py-2 px-2 whitespace-nowrap text-center">
-                  <div class="flex items-center gap-1">
+                <td class="py-2 px-1.5 whitespace-nowrap text-center">
+                  <div class="inline-flex items-center justify-center gap-0.5">
                     <div
                       class="date-segmented-container relative inline-flex items-center px-1.5 py-0.5 rounded-md border font-medium text-xs transition-all ${
                         isPaid && bill.paymentDate
@@ -542,13 +543,13 @@
                 </td>
 
                 <!-- STATUS (Lista Suspensa Discreta com Opções: Pago e Aguardando Pagamento) -->
-                <td class="py-2 px-2 whitespace-nowrap text-center">
+                <td class="py-2 px-1.5 whitespace-nowrap text-center">
                   <div class="relative inline-flex items-center">
                     <span class="absolute left-2 pointer-events-none w-1.5 h-1.5 rounded-full ${
                       isPaid ? 'bg-emerald-500' : isOverdue ? 'bg-rose-500' : 'bg-amber-400'
                     }"></span>
                     <select
-                      class="select-inline-status text-xs font-medium py-1 pl-5 pr-5 rounded-md border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-700/50 text-slate-700 dark:text-slate-300 appearance-none cursor-pointer transition-all focus:outline-none focus:ring-1 focus:ring-slate-400 dark:focus:ring-slate-500"
+                      class="select-inline-status text-[11px] font-medium py-1 pl-4 pr-5 rounded-md border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-700/50 text-slate-700 dark:text-slate-300 appearance-none cursor-pointer transition-all focus:outline-none focus:ring-1 focus:ring-slate-400 dark:focus:ring-slate-500 max-w-[115px] 2xl:max-w-[155px] truncate"
                       data-id="${bill.id}"
                       title="Clique para alterar o status da despesa"
                     >
@@ -556,7 +557,7 @@
                         Pago
                       </option>
                       <option value="pendente" class="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-normal" ${!isPaid ? 'selected' : ''}>
-                        Aguardando Pagamento
+                        Aguardando
                       </option>
                     </select>
                     <div class="pointer-events-none absolute right-1.5 flex items-center text-slate-400 dark:text-slate-500">
@@ -566,19 +567,19 @@
                 </td>
 
                 <!-- Valor R$ (Sem riscar número quando pago) -->
-                <td class="py-2 px-2 whitespace-nowrap text-right">
-                  <span class="text-xs sm:text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                <td class="py-2 px-1.5 whitespace-nowrap text-right">
+                  <span class="text-xs font-bold tabular-nums text-slate-900 dark:text-slate-100">
                     ${format(bill.amount)}
                   </span>
                 </td>
 
                 <!-- Ações (Sem botão de check) -->
-                <td class="py-2 px-2 whitespace-nowrap text-right">
-                  <div class="flex items-center justify-end gap-1.5">
+                <td class="py-2 px-1.5 whitespace-nowrap text-right">
+                  <div class="flex items-center justify-end gap-1">
                     <!-- Botão Destacado: Editar a Despesa Lançada -->
                     <button
                       type="button"
-                      class="btn-edit-bill inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-all active:scale-95"
+                      class="btn-edit-bill inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-all active:scale-95 cursor-pointer"
                       data-id="${bill.id}"
                       title="Editar todos os dados desta despesa lançada"
                     >
@@ -589,7 +590,7 @@
                     <!-- Botão Excluir -->
                     <button
                       type="button"
-                      class="btn-delete-bill p-1.5 text-slate-400 hover:text-rose-600 dark:text-slate-500 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-lg transition-all"
+                      class="btn-delete-bill p-1 text-slate-400 hover:text-rose-600 dark:text-slate-500 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-lg transition-all cursor-pointer"
                       data-id="${bill.id}"
                       title="Excluir Conta"
                     >
@@ -685,7 +686,7 @@
                   </button>
                 </div>
 
-                <div class="flex items-center justify-between text-xs pt-1">
+                <div class="flex items-center justify-between gap-2 flex-wrap text-xs pt-1">
                   <div class="flex items-center gap-1.5 flex-wrap">
                     <span
                       class="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-semibold"
@@ -732,7 +733,7 @@
                 </div>
 
                 <!-- Datas Separadas (Vencimento vs Pagamento Editável) no Mobile -->
-                <div class="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-slate-100 dark:border-slate-800/80">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1 border-t border-slate-100 dark:border-slate-800/80">
                   <div class="bg-slate-50 dark:bg-slate-800/50 p-2 rounded-lg">
                     <span class="text-[10px] text-slate-400 uppercase font-bold block mb-0.5">Vencimento</span>
                     <span class="font-bold ${bill.relativeDate.type === 'today' ? 'text-amber-600 dark:text-amber-400' : bill.relativeDate.type === 'overdue' ? 'text-rose-600 dark:text-rose-400' : 'text-slate-800 dark:text-slate-200'}">
@@ -1287,19 +1288,10 @@
                   </div>
                 </div>
               </div>
-              <div class="flex sm:flex-col items-center sm:items-end justify-between w-full sm:w-auto shrink-0 gap-1.5 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200/60 dark:border-slate-800">
+              <div class="flex sm:flex-col items-center sm:items-end justify-end w-full sm:w-auto shrink-0 gap-1.5 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200/60 dark:border-slate-800">
                 <span class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white tabular-nums">
                   ${window.AppConfig.utils.formatBRL(bill.amount)}
                 </span>
-                <button
-                  type="button"
-                  class="btn-daily-alert-quick-pay px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition-all active:scale-95 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-                  data-id="${bill.id}"
-                  title="Marcar esta conta como Paga com a data de hoje"
-                >
-                  <i data-lucide="check" class="w-3.5 h-3.5"></i>
-                  <span>Pagar Hoje</span>
-                </button>
               </div>
             </div>
           `;

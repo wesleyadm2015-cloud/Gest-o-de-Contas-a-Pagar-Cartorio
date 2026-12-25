@@ -337,11 +337,12 @@
     /**
      * Atualiza/insere um registro no array em memória local e re-renderiza sem SELECT *
      * @param {Object} savedBill
+     * @param {Object} [options={}] { preserveOrder: boolean }
      */
-    _upsertBillInState(savedBill) {
+    _upsertBillInState(savedBill, options = {}) {
       if (!savedBill || !savedBill.id) return;
       this.allBills = window.BillService.upsertBillInList(this.allBills, savedBill);
-      this.applyFiltersAndRender();
+      this.applyFiltersAndRender(options);
     }
 
     /**
@@ -774,12 +775,47 @@
 
     /**
      * Aplica os filtros ativos, ordena e atualiza toda a interface
+     * @param {Object} [options={}] { preserveOrder: boolean }
      */
-    applyFiltersAndRender() {
+    applyFiltersAndRender(options = {}) {
+      const filterKey = JSON.stringify([
+        this.activeFilters.selectedYear,
+        this.activeFilters.selectedMonth,
+        this.activeFilters.sortBy,
+        this.activeFilters.period,
+        this.activeFilters.status,
+        this.activeFilters.location,
+        this.activeFilters.category,
+        this.activeFilters.expenseType,
+        this.activeFilters.specificDate,
+        this.activeFilters.search
+      ]);
+
+      if (filterKey !== this._lastFilterKey) {
+        this._pinnedOrderIds = null;
+        this._lastFilterKey = filterKey;
+      }
+
+      if (options.preserveOrder && Array.isArray(this.filteredBills) && this.filteredBills.length > 0) {
+        if (!Array.isArray(this._pinnedOrderIds) || this._pinnedOrderIds.length === 0) {
+          this._pinnedOrderIds = this.filteredBills.map((b) => String(b.id));
+        }
+      }
+
       // 1. Filtra as contas de acordo com o estado ativo
       const filtered = window.BillService.filterBills(this.allBills, this.activeFilters);
-      // 2. Ordena
-      this.filteredBills = window.BillService.sortBills(filtered, this.activeFilters.sortBy);
+      // 2. Ordena (mantendo a posição exata dos lançamentos quando houver alteração de status/data de pagamento)
+      let sorted = window.BillService.sortBills(filtered, this.activeFilters.sortBy);
+      if (Array.isArray(this._pinnedOrderIds) && this._pinnedOrderIds.length > 0) {
+        const orderIndex = new Map();
+        this._pinnedOrderIds.forEach((billId, idx) => orderIndex.set(String(billId), idx));
+        sorted = [...sorted].sort((a, b) => {
+          const ia = orderIndex.has(String(a.id)) ? orderIndex.get(String(a.id)) : Number.MAX_SAFE_INTEGER;
+          const ib = orderIndex.has(String(b.id)) ? orderIndex.get(String(b.id)) : Number.MAX_SAFE_INTEGER;
+          return ia - ib;
+        });
+      }
+      this.filteredBills = sorted;
 
       // 3. Calcula KPIs para o período ativo
       const kpis = window.BillService.calculateKPIs(
@@ -814,8 +850,8 @@
       this.updateReportSelectedMonthView();
       this.updateCategoryReportPreview();
 
-      // 6. Atualiza dados da Sidebar Lateral Esquerda e Apuração do Portal Extrajudicial
-      window.UIManager.updateSidebarBadges(this.allBills);
+      // 6. Atualiza dados da Sidebar Lateral Esquerda (com base no mês/ano de referência selecionado) e Apuração do Portal Extrajudicial
+      window.UIManager.updateSidebarBadges(monthBills);
       this._updatePortalSidebarBadge();
       if (this.activeTab === 'portal-extrajudicial') {
         this.renderPortalExtrajudicialView();
@@ -1011,6 +1047,60 @@
      * Vincula todos os ouvintes de eventos da página
      */
     bindEvents() {
+      // =========================================================================
+      // MENU LATERAL RESPONSIVO (DRAWER MOBILE / TABLET < 1024px)
+      // =========================================================================
+      const mobileMenuBtn = document.getElementById('btn-mobile-menu-toggle');
+      const closeSidebarBtn = document.getElementById('btn-close-mobile-sidebar');
+      const appSidebar = document.getElementById('app-sidebar');
+      const sidebarBackdrop = document.getElementById('mobile-sidebar-backdrop');
+
+      const closeMobileSidebar = () => {
+        if (!appSidebar) return;
+        appSidebar.classList.remove('mobile-drawer-open');
+        if (sidebarBackdrop) sidebarBackdrop.classList.add('hidden');
+        if (mobileMenuBtn) mobileMenuBtn.setAttribute('aria-expanded', 'false');
+        document.body.classList.remove('overflow-hidden');
+      };
+
+      const openMobileSidebar = () => {
+        if (!appSidebar) return;
+        appSidebar.classList.add('mobile-drawer-open');
+        if (sidebarBackdrop) sidebarBackdrop.classList.remove('hidden');
+        if (mobileMenuBtn) mobileMenuBtn.setAttribute('aria-expanded', 'true');
+        document.body.classList.add('overflow-hidden');
+      };
+
+      mobileMenuBtn?.addEventListener('click', () => {
+        if (appSidebar?.classList.contains('mobile-drawer-open')) {
+          closeMobileSidebar();
+        } else {
+          openMobileSidebar();
+        }
+      });
+
+      closeSidebarBtn?.addEventListener('click', closeMobileSidebar);
+      sidebarBackdrop?.addEventListener('click', closeMobileSidebar);
+
+      // Fecha o menu drawer automaticamente ao selecionar qualquer opção no celular/tablet
+      appSidebar?.addEventListener('click', (e) => {
+        if (window.innerWidth < 1024 && e.target.closest('.sidebar-nav-item, #sidebar-btn-new-bill')) {
+          closeMobileSidebar();
+        }
+      });
+
+      window.addEventListener('resize', () => {
+        if (window.innerWidth >= 1024 && appSidebar?.classList.contains('mobile-drawer-open')) {
+          closeMobileSidebar();
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && appSidebar?.classList.contains('mobile-drawer-open')) {
+          closeMobileSidebar();
+        }
+      });
+
       // Helper comum de abertura do modal diário de vencimentos
       const openDailyAlertHelper = () => {
         const upcoming = window.BillService.getBillsDueInBusinessDays(this.allBills, 2);
@@ -4112,7 +4202,7 @@
         window.UIManager.closeBillModal();
         // Atualiza apenas o registro retornado por .select().single() no estado em memória (sem SELECT * completo)
         // A apuração do Portal Extrajudicial lê diretamente de this.allBills via bill.portalRubrica e é atualizada automaticamente
-        this._upsertBillInState(savedBill);
+        this._upsertBillInState(savedBill, { preserveOrder: Boolean(id) });
         window.UIManager.showToast(
           id
             ? (portalRubrica ? `Despesa "${description}" atualizada e contabilizada no Portal Extrajudicial!` : `Despesa "${description}" atualizada com sucesso!`)
@@ -4191,8 +4281,8 @@
         ? { status: 'pago', paymentDate: newDate }
         : { status: 'pendente', paymentDate: null };
 
-      // Atualização otimista imediata na tela
-      this._upsertBillInState({ ...bill, ...patch });
+      // Atualização otimista imediata na tela (mantendo a posição exata da linha)
+      this._upsertBillInState({ ...bill, ...patch }, { preserveOrder: true });
       this._markLocalMutation('bills');
 
       try {
@@ -4205,7 +4295,7 @@
         }
       } catch (err) {
         console.error('Falha ao atualizar data de pagamento (revertendo):', err);
-        this._upsertBillInState(prevBill);
+        this._upsertBillInState(prevBill, { preserveOrder: true });
         window.UIManager.showToast(err?.message || 'Erro ao atualizar data de pagamento. Alteração revertida.', 'error', 5500);
       }
     }
@@ -4220,7 +4310,7 @@
       const bill = this.allBills.find((b) => b.id === id);
       if (!bill) return;
       if (this._isBillPeriodLocked(bill, 'alterar o status de pagamento')) {
-        this.applyFiltersAndRender();
+        this.applyFiltersAndRender({ preserveOrder: true });
         return;
       }
 
@@ -4231,8 +4321,8 @@
           ? { status: 'pago', paymentDate: today }
           : { status: 'pendente', paymentDate: null };
 
-      // Atualização otimista imediata na tela
-      this._upsertBillInState({ ...bill, ...patch });
+      // Atualização otimista imediata na tela (mantendo a posição exata da linha)
+      this._upsertBillInState({ ...bill, ...patch }, { preserveOrder: true });
       this._markLocalMutation('bills');
 
       try {
@@ -4245,7 +4335,7 @@
         }
       } catch (err) {
         console.error('Falha ao atualizar status da conta (revertendo):', err);
-        this._upsertBillInState(prevBill);
+        this._upsertBillInState(prevBill, { preserveOrder: true });
         window.UIManager.showToast(err?.message || 'Erro ao atualizar status. Alteração revertida.', 'error', 5500);
       }
     }

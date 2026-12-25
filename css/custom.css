@@ -167,8 +167,16 @@ textarea:focus,
   border: 1px solid #aee4c5 !important;
   color: #064e3b !important;
   border-radius: 0.5rem !important;
-  display: inline-flex !important;
+  display: flex !important;
   align-items: center !important;
+  width: 100%;
+}
+
+@media (min-width: 1280px) {
+  #filter-date-container {
+    display: inline-flex !important;
+    width: auto;
+  }
 }
 
 #filter-date-container:focus-within {
@@ -430,23 +438,21 @@ table tbody tr td {
   padding-bottom: 0.5rem;
 }
 
-/* Espaço Amplo e Generoso para a Coluna de Descrição & Observações */
+/* Espaço Fluido e Responsivo para a Coluna de Descrição & Observações */
 .col-description {
-  min-width: 280px !important;
-  width: 32% !important;
-}
-
-@media (min-width: 1280px) {
-  .col-description {
-    min-width: 360px !important;
-    width: 38% !important;
-  }
+  min-width: 150px;
+  width: auto;
 }
 
 @media (min-width: 1536px) {
   .col-description {
-    min-width: 440px !important;
-    width: 42% !important;
+    min-width: 220px;
+  }
+}
+
+@media (min-width: 1800px) {
+  .col-description {
+    min-width: 300px;
   }
 }
 
@@ -1024,4 +1030,191 @@ html.auth-state-login #auth-screen {
 
 .animate-auth-in {
   animation: authFadeIn 0.25s ease-out;
+}
+
+/* ========================================================================= */
+/* RESPONSIVIDADE GLOBAL — SMARTPHONES, TABLETS, NOTEBOOKS E TELAS GRANDES   */
+/* ========================================================================= */
+
+/* Evita rolagem horizontal indesejada na página inteira */
+html,
+body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+/* Container Principal Unificado (Header, Main e Footer alinhados)
+   Aproveitamento amplo (~96%–97% em monitores grandes) mantendo respiro lateral confortável */
+.app-shell-container {
+  width: 100%;
+  max-width: 1840px;
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 12px;
+  padding-right: 12px;
+  box-sizing: border-box;
+}
+
+@media (min-width: 640px) {
+  .app-shell-container {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .app-shell-container {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+}
+
+@media (min-width: 1536px) {
+  .app-shell-container {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+}
+
+/* Rolagem horizontal suave em tabelas e barras de abas em dispositivos touch */
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+/* Gráficos Chart.js sempre proporcionais ao container */
+canvas {
+  max-width: 100% !important;
+}
+
+/* Garantia global em TODAS as resoluções (desktop 100%, notebook, tablet e celular):
+   nenhum modal ultrapassa a altura da tela ou corta bordas superiores/inferiores */
+.modal-backdrop > div,
+#change-password-modal > div,
+#resetPasswordModal > div {
+  max-height: 92vh !important;
+  max-height: 92dvh !important;
+}
+
+#bill-modal > div,
+#daily-alert-modal > div,
+#statement-modal > div {
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+
+#bill-form {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+/* Estado aberto do menu lateral (Drawer) em celulares e tablets (< 1024px) */
+@media (max-width: 1023.98px) {
+  #app-sidebar {
+    position: fixed !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    z-index: 50 !important;
+    transform: translateX(-100%) !important;
+    width: 18rem !important;
+    max-width: 85vw !important;
+    border-radius: 0 !important;
+  }
+
+  #app-sidebar.mobile-drawer-open {
+    transform: translateX(0) !important;
+  }
+}
+
+@media (min-width: 1024px) {
+  #app-sidebar {
+    position: sticky !important;
+    top: 6rem !important;
+    transform: none !important;
+  }
+
+  #mobile-sidebar-backdrop {
+    display: none !important;
+  }
+}
+
+/* Mobile & Tablet (< 1024px) */
+@media (max-width: 1023.98px) {
+  /* Evita corte de modais em telas baixas ou com teclado aberto */
+  .modal-backdrop > div {
+    max-height: 92dvh !important;
+    max-height: 92vh;
+  }
+
+  /* Garante espaçamento confortável na barra de filtros em tablet e mobile */
+  #filter-status-select,
+  #filter-location-select,
+  #filter-category-select,
+  #sort-by,
+  #filter-date-container,
+  #btn-export-dropdown-toggle {
+    height: 36px !important;
+    min-height: 36px !important;
+    max-height: 36px !important;
+  }
+}
+
+/* Smartphones (< 640px) */
+@media (max-width: 639.98px) {
+  /* Alvos de toque confortáveis nos filtros e inputs */
+  #search-input,
+  #filter-status-select,
+  #filter-location-select,
+  #filter-category-select,
+  #sort-by,
+  #filter-date-container,
+  #btn-export-dropdown-toggle {
+    height: 38px !important;
+    min-height: 38px !important;
+    max-height: 38px !important;
+    font-size: 13px !important;
+  }
+
+  /* Tabelas com rolagem horizontal mais compactas no celular */
+  table th,
+  table td {
+    padding-left: 0.5rem !important;
+    padding-right: 0.5rem !important;
+  }
+
+  /* Área segura inferior para celulares com barra de gestos (iOS/Android) */
+  body {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* Ajusta barra do mês de referência para envolver perfeitamente */
+  #month-selector-bar {
+    padding: 0.625rem 0.75rem !important;
+  }
+
+  #month-selector-bar select {
+    max-width: 100%;
+  }
+}
+
+/* Telas muito pequenas (<= 380px) */
+@media (max-width: 380px) {
+  header h1 {
+    font-size: 0.8rem !important;
+    letter-spacing: 0.02em !important;
+  }
+
+  header p {
+    font-size: 9px !important;
+  }
+
+  .header-cartorio-logo {
+    max-width: 125px !important;
+    height: 2rem !important;
+  }
 }
