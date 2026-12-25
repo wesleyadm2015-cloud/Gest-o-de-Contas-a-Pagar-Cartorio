@@ -24,6 +24,14 @@
         onlyWithMovement: false
       };
       this.portalExpandedRubricas = new Set();
+      this.catExpFilters = {
+        year: now.getFullYear(),
+        month: now.getMonth(),
+        status: 'todos',
+        location: 'todos',
+        search: ''
+      };
+      this.catExpExpandedIds = new Set();
       this.activeFilters = {
         period: 'mes', // 'hoje', 'semana', 'mes', 'todos', 'personalizado'
         status: 'todos', // 'todos', 'pendente', 'pago', 'atrasado'
@@ -254,6 +262,7 @@
           holBadgeBoot.textContent = String(window.BillService.filterHolidaysByYear(this.allHolidays, curYear).length);
         }
         this._updatePortalSidebarBadge();
+        this._updateCategoryExpensesSidebarBadge();
 
         try {
           window.UIManager.populateSelectOptions();
@@ -434,6 +443,7 @@
             ]);
             this.portalMeta = (portalMeta && typeof portalMeta === 'object') ? portalMeta : {};
             this._updatePortalSidebarBadge();
+        this._updateCategoryExpensesSidebarBadge();
             if (this.activeTab === 'portal-extrajudicial') {
               this.renderPortalExtrajudicialView();
             }
@@ -462,6 +472,7 @@
       this.allHolidays = [];
       this.portalMeta = {};
       this.portalExpandedRubricas = new Set();
+      this.catExpExpandedIds = new Set();
       this.allUsers = [];
       this.userFilters = { search: '', role: 'todos', status: 'todos' };
     }
@@ -549,7 +560,7 @@
         if (!raw) return;
         const state = JSON.parse(raw);
         if (state) {
-          if (state.activeTab && ['contas', 'relatorios', 'usuarios', 'feriados', 'despesas-fixas', 'categorias', 'portal-extrajudicial'].includes(state.activeTab)) {
+          if (state.activeTab && ['contas', 'relatorios', 'usuarios', 'feriados', 'despesas-fixas', 'categorias', 'portal-extrajudicial', 'despesas-categoria'].includes(state.activeTab)) {
             this.activeTab = state.activeTab;
           }
           if (state.activeFilters && typeof state.activeFilters === 'object') {
@@ -559,9 +570,11 @@
             };
             if (this.activeFilters.selectedMonth !== undefined) {
               this.activeFilters.selectedMonth = Number(this.activeFilters.selectedMonth);
+              this.catExpFilters.month = this.activeFilters.selectedMonth;
             }
             if (this.activeFilters.selectedYear !== undefined) {
               this.activeFilters.selectedYear = Number(this.activeFilters.selectedYear);
+              this.catExpFilters.year = this.activeFilters.selectedYear;
             }
             if (this.activeFilters.sortBy === 'dueDate_asc') {
               this.activeFilters.sortBy = 'paymentDate_desc';
@@ -744,6 +757,7 @@
         if (catBadge) catBadge.textContent = Object.keys(categories || {}).length;
 
         this._updatePortalSidebarBadge();
+        this._updateCategoryExpensesSidebarBadge();
       } catch (e) {
         console.warn('Erro ao atualizar badges da sidebar:', e);
       }
@@ -850,11 +864,14 @@
       this.updateReportSelectedMonthView();
       this.updateCategoryReportPreview();
 
-      // 6. Atualiza dados da Sidebar Lateral Esquerda (com base no mês/ano de referência selecionado) e Apuração do Portal Extrajudicial
+      // 6. Atualiza dados da Sidebar Lateral Esquerda (com base no mês/ano de referência selecionado), Portal Extrajudicial e Despesas por Categoria
       window.UIManager.updateSidebarBadges(monthBills);
       this._updatePortalSidebarBadge();
+      this._updateCategoryExpensesSidebarBadge();
       if (this.activeTab === 'portal-extrajudicial') {
         this.renderPortalExtrajudicialView();
+      } else if (this.activeTab === 'despesas-categoria') {
+        this.renderDespesasPorCategoriaView();
       }
 
       // 7. Atualiza popover de notificações
@@ -888,10 +905,11 @@
         feriados: document.getElementById('view-feriados'),
         'despesas-fixas': document.getElementById('view-despesas-fixas'),
         categorias: document.getElementById('view-categorias'),
-        'portal-extrajudicial': document.getElementById('view-portal-extrajudicial')
+        'portal-extrajudicial': document.getElementById('view-portal-extrajudicial'),
+        'despesas-categoria': document.getElementById('view-despesas-categoria')
       };
 
-      // 1. Alterna a visibilidade dos 7 containers de tela
+      // 1. Alterna a visibilidade dos 8 containers de tela
       Object.entries(views).forEach(([key, viewEl]) => {
         if (viewEl) {
           viewEl.classList.toggle('hidden', key !== tabName);
@@ -1022,6 +1040,19 @@
             this.renderPortalExtrajudicialView();
           })
           .catch((err) => console.warn('Aviso ao sincronizar conferência do Portal Extrajudicial:', err));
+      } else if (tabName === 'despesas-categoria') {
+        this.activeSidebarId = 'sidebar-btn-despesas-categoria';
+        const mSel = document.getElementById('cat-exp-filter-month');
+        const ySel = document.getElementById('cat-exp-filter-year');
+        const stSel = document.getElementById('cat-exp-filter-status');
+        const locSel = document.getElementById('cat-exp-filter-location');
+        const searchEl = document.getElementById('cat-exp-search-input');
+        if (mSel) mSel.value = String(this.catExpFilters.month);
+        if (ySel) ySel.value = String(this.catExpFilters.year);
+        if (stSel) stSel.value = this.catExpFilters.status || 'todos';
+        if (locSel) locSel.value = this.catExpFilters.location || 'todos';
+        if (searchEl) searchEl.value = this.catExpFilters.search || '';
+        this.renderDespesasPorCategoriaView();
       }
 
       // 5. Atualiza o destaque do botão ativo na Sidebar
@@ -1170,6 +1201,7 @@
       // Seletor de Mês (Dropdown Mês)
       document.getElementById('select-month')?.addEventListener('change', (e) => {
         this.activeFilters.selectedMonth = parseInt(e.target.value, 10);
+        this.catExpFilters.month = this.activeFilters.selectedMonth;
         activateMonthPeriodButton();
         this.applyFiltersAndRender();
       });
@@ -1177,6 +1209,7 @@
       // Seletor de Ano (Dropdown Ano)
       document.getElementById('select-year')?.addEventListener('change', (e) => {
         this.activeFilters.selectedYear = parseInt(e.target.value, 10);
+        this.catExpFilters.year = this.activeFilters.selectedYear;
         activateMonthPeriodButton();
         this.applyFiltersAndRender();
       });
@@ -1193,6 +1226,8 @@
         }
         this.activeFilters.selectedMonth = currentM;
         this.activeFilters.selectedYear = currentY;
+        this.catExpFilters.month = currentM;
+        this.catExpFilters.year = currentY;
         activateMonthPeriodButton();
         this.applyFiltersAndRender();
       });
@@ -1209,6 +1244,8 @@
         }
         this.activeFilters.selectedMonth = currentM;
         this.activeFilters.selectedYear = currentY;
+        this.catExpFilters.month = currentM;
+        this.catExpFilters.year = currentY;
         activateMonthPeriodButton();
         this.applyFiltersAndRender();
       });
@@ -1218,6 +1255,8 @@
         const now = new Date();
         this.activeFilters.selectedMonth = now.getMonth();
         this.activeFilters.selectedYear = now.getFullYear();
+        this.catExpFilters.month = now.getMonth();
+        this.catExpFilters.year = now.getFullYear();
         activateMonthPeriodButton();
         this.applyFiltersAndRender();
       });
@@ -3959,6 +3998,106 @@
         }
       });
 
+      // =========================================================================
+      // EVENTOS: 6. DESPESAS POR CATEGORIA (CONSOLIDAÇÃO MENSAL & EXPORTAÇÃO)
+      // =========================================================================
+      document.getElementById('sidebar-btn-despesas-categoria')?.addEventListener('click', () => {
+        this.switchTab('despesas-categoria');
+      });
+
+      document.getElementById('cat-exp-filter-month')?.addEventListener('change', (e) => {
+        this.catExpFilters.month = parseInt(e.target.value, 10);
+        this.catExpExpandedIds.clear();
+        this.renderDespesasPorCategoriaView();
+      });
+
+      document.getElementById('cat-exp-filter-year')?.addEventListener('change', (e) => {
+        this.catExpFilters.year = parseInt(e.target.value, 10);
+        this.catExpExpandedIds.clear();
+        this.renderDespesasPorCategoriaView();
+      });
+
+      document.getElementById('cat-exp-filter-status')?.addEventListener('change', (e) => {
+        this.catExpFilters.status = e.target.value || 'todos';
+        this.renderDespesasPorCategoriaView();
+      });
+
+      document.getElementById('cat-exp-filter-location')?.addEventListener('change', (e) => {
+        this.catExpFilters.location = e.target.value || 'todos';
+        this.renderDespesasPorCategoriaView();
+      });
+
+      document.getElementById('cat-exp-search-input')?.addEventListener('input', (e) => {
+        this.catExpFilters.search = e.target.value || '';
+        this.renderDespesasPorCategoriaView();
+      });
+
+      document.getElementById('cat-exp-table-body')?.addEventListener('click', (e) => {
+        const toggleBtn = e.target.closest('.btn-toggle-cat-exp-detail');
+        if (!toggleBtn) return;
+        const catId = toggleBtn.dataset.categoryId;
+        if (!catId) return;
+        if (this.catExpExpandedIds.has(catId)) {
+          this.catExpExpandedIds.delete(catId);
+        } else {
+          this.catExpExpandedIds.add(catId);
+        }
+        this.renderDespesasPorCategoriaView();
+      });
+
+      document.getElementById('btn-export-cat-exp-csv')?.addEventListener('click', () => {
+        const summary = window.BillService.getCategoryMonthlySummary(
+          this.allBills || [],
+          this.catExpFilters.year,
+          this.catExpFilters.month,
+          this.catExpFilters
+        );
+        if (!summary.rows || summary.rows.length === 0) {
+          window.UIManager.showToast('Nenhuma despesa encontrada para exportar com os filtros selecionados.', 'warning');
+          return;
+        }
+        const exported = window.ExportService.exportCategorySummaryCSV(summary);
+        if (exported) {
+          window.UIManager.showToast(`Planilha CSV consolidada (${summary.rows.length} categoria(s)) baixada com sucesso!`, 'success');
+        }
+      });
+
+      document.getElementById('btn-export-cat-exp-pdf')?.addEventListener('click', () => {
+        const summary = window.BillService.getCategoryMonthlySummary(
+          this.allBills || [],
+          this.catExpFilters.year,
+          this.catExpFilters.month,
+          this.catExpFilters
+        );
+        if (!summary.rows || summary.rows.length === 0) {
+          window.UIManager.showToast('Nenhuma despesa encontrada para gerar o PDF com os filtros selecionados.', 'warning');
+          return;
+        }
+        const monthNames = window.AppConfig.MONTH_NAMES || [
+          'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+          'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+        ];
+        const periodLabel = `${monthNames[Number(this.catExpFilters.month)] || ''} de ${this.catExpFilters.year}`;
+        const statusLabels = { todos: 'Todas', pago: 'Pagas', pendente: 'Aguardando' };
+        const filterParts = [
+          `Status: ${statusLabels[this.catExpFilters.status] || 'Todas'}`,
+          `Local: ${this.catExpFilters.location === 'todos' ? 'Todos' : this.catExpFilters.location}`
+        ];
+        if (this.catExpFilters.search && this.catExpFilters.search.trim()) {
+          filterParts.push(`Busca: "${this.catExpFilters.search.trim()}"`);
+        }
+
+        const ok = window.ExportService.downloadCategorySummaryPDF(summary, {
+          periodLabel,
+          filterLabel: filterParts.join(' | ')
+        });
+        if (ok) {
+          window.UIManager.showToast(`Relatório PDF de Despesas por Categoria (${periodLabel}) baixado!`, 'success');
+        } else {
+          window.print();
+        }
+      });
+
       // Submissão de Parâmetros Orçamentários
       document.getElementById('budget-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -4109,6 +4248,45 @@
         this.portalExpandedRubricas
       );
       this._updatePortalSidebarBadge();
+    }
+
+    /**
+     * Atualiza o badge do botão "Despesas por Categoria" na Sidebar
+     * (quantidade de categorias com lançamento na competência selecionada)
+     */
+    _updateCategoryExpensesSidebarBadge() {
+      const badge = document.getElementById('sidebar-count-despesas-categoria');
+      if (!badge || !window.BillService) return;
+      const targetYear =
+        this.activeTab === 'despesas-categoria'
+          ? this.catExpFilters.year
+          : (this.activeFilters.selectedYear !== undefined ? this.activeFilters.selectedYear : this.catExpFilters.year);
+      const targetMonth =
+        this.activeTab === 'despesas-categoria'
+          ? this.catExpFilters.month
+          : (this.activeFilters.selectedMonth !== undefined ? this.activeFilters.selectedMonth : this.catExpFilters.month);
+
+      const summary = window.BillService.getCategoryMonthlySummary(
+        this.allBills || [],
+        targetYear,
+        targetMonth
+      );
+      badge.textContent = String(summary?.kpis?.activeCategoriesCount || 0);
+    }
+
+    /**
+     * Calcula e renderiza a tela "Despesas por Categoria" com base nos lançamentos reais do Supabase
+     */
+    renderDespesasPorCategoriaView() {
+      if (!window.BillService || !window.UIManager) return;
+      const summary = window.BillService.getCategoryMonthlySummary(
+        this.allBills || [],
+        this.catExpFilters.year,
+        this.catExpFilters.month,
+        this.catExpFilters
+      );
+      window.UIManager.renderDespesasPorCategoria(summary, this.catExpExpandedIds);
+      this._updateCategoryExpensesSidebarBadge();
     }
 
     /**

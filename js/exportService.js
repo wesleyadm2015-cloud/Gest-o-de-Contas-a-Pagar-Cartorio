@@ -886,6 +886,236 @@
       doc.save(filename);
       return true;
     }
+
+    /**
+     * Exporta a consolidação mensal de "Despesas por Categoria" para CSV (Excel UTF-8 BOM)
+     * @param {Object} summary Retorno de BillService.getCategoryMonthlySummary()
+     * @param {Object} [options={}] { filename }
+     * @returns {boolean}
+     */
+    exportCategorySummaryCSV(summary, options = {}) {
+      const rows = Array.isArray(summary?.rows) ? summary.rows : [];
+      if (rows.length === 0) return false;
+
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const fmtNum = (n) => (Number(n) || 0).toFixed(2).replace('.', ',');
+      const headers = [
+        'Competência',
+        'Categoria',
+        'Qtd. Lançamentos',
+        'Valor Pago (R$)',
+        'Valor Aguardando (R$)',
+        'Total da Categoria (R$)',
+        '% do Mês'
+      ];
+
+      const csvRows = rows.map((r) => [
+        esc(summary.periodKey || ''),
+        esc(r.categoryLabel || ''),
+        esc(r.count),
+        esc(fmtNum(r.paidTotal)),
+        esc(fmtNum(r.pendingTotal)),
+        esc(fmtNum(r.total)),
+        esc(`${(Number(r.percentage) || 0).toFixed(1).replace('.', ',')}%`)
+      ].join(';'));
+
+      const kpis = summary.kpis || {};
+      csvRows.push([
+        esc(summary.periodKey || ''),
+        esc(`TOTAL GERAL (${rows.length} ${rows.length === 1 ? 'categoria' : 'categorias'})`),
+        esc(kpis.totalCount || 0),
+        esc(fmtNum(kpis.paidAmount || 0)),
+        esc(fmtNum(kpis.pendingAmount || 0)),
+        esc(fmtNum(kpis.totalAmount || 0)),
+        esc('100,0%')
+      ].join(';'));
+
+      const csvContent = '\uFEFF' + [headers.map(esc).join(';'), ...csvRows].join('\r\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = options.filename || `despesas_por_categoria_${summary.periodKey || window.AppConfig.utils.toISODateString()}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      return true;
+    }
+
+    /**
+     * Gera e baixa o PDF (A4) da consolidação mensal "Despesas por Categoria"
+     * @param {Object} summary Retorno de BillService.getCategoryMonthlySummary()
+     * @param {Object} [options={}] { periodLabel, filterLabel, filename }
+     * @returns {boolean}
+     */
+    downloadCategorySummaryPDF(summary, options = {}) {
+      const rows = Array.isArray(summary?.rows) ? summary.rows : [];
+      if (rows.length === 0) return false;
+      if (!(window.jspdf && window.jspdf.jsPDF)) return false;
+
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+        compress: true
+      });
+
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const margin = 10;
+      const now = new Date();
+      const dateFormatted = now.toLocaleDateString('pt-BR');
+      const timeFormatted = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      const format = window.AppConfig.utils.formatBRL;
+      const kpis = summary.kpis || {};
+      const periodLabel = options.periodLabel || summary.periodKey || '';
+      const filterLabel = options.filterLabel || periodLabel;
+      const filename = options.filename || `despesas_por_categoria_${summary.periodKey || window.AppConfig.utils.toISODateString()}.pdf`;
+
+      // 1. Cabeçalho Institucional
+      doc.setFillColor(6, 95, 70);
+      doc.rect(margin, 8, pageWidth - (margin * 2), 20, 'F');
+
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.5);
+      doc.text('2º OFICIAL DE REGISTRO DE IMÓVEIS, RTD E RCPJ DE SÃO JOSÉ DOS CAMPOS', margin + 4, 15);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.text('Demonstrativo Consolidado — Despesas por Categoria', margin + 4, 21);
+      doc.text(`Emissão: ${dateFormatted} às ${timeFormatted}`, pageWidth - margin - 4, 21, { align: 'right' });
+
+      // 2. Título e Filtros
+      doc.setTextColor(6, 78, 59);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11.5);
+      doc.text(`DESPESAS POR CATEGORIA — ${String(periodLabel).toUpperCase()}`, margin, 34.5);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.8);
+      doc.setTextColor(71, 85, 105);
+      const splitFilter = doc.splitTextToSize(`Filtros: ${filterLabel}`, pageWidth - (margin * 2));
+      doc.text(splitFilter, margin, 39.5);
+      const filterBottomY = 39.5 + (splitFilter.length - 1) * 3.8;
+
+      // 3. Cards de Resumo (4 KPIs)
+      const cardY = filterBottomY + 3.5;
+      const gap = 2.5;
+      const cardWidth = (pageWidth - (margin * 2) - (gap * 3)) / 4;
+      const cardHeight = 14.5;
+
+      const drawCard = (idx, title, valueText, subText, fillRGB, borderRGB, titleRGB, valueRGB) => {
+        const x = margin + idx * (cardWidth + gap);
+        doc.setFillColor(...fillRGB);
+        doc.setDrawColor(...borderRGB);
+        doc.roundedRect(x, cardY, cardWidth, cardHeight, 1.5, 1.5, 'FD');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.6);
+        doc.setTextColor(...titleRGB);
+        doc.text(title, x + 2.5, cardY + 4.3);
+        doc.setFontSize(8.8);
+        doc.setTextColor(...valueRGB);
+        doc.text(String(valueText).slice(0, 22), x + 2.5, cardY + 9.4);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.3);
+        doc.setTextColor(71, 85, 105);
+        doc.text(String(subText).slice(0, 26), x + 2.5, cardY + 12.8);
+      };
+
+      const topCat = kpis.topCategory;
+      drawCard(0, 'TOTAL NO MÊS', format(kpis.totalAmount || 0), `${kpis.totalCount || 0} lanç. em ${rows.length} cat.`, [248, 250, 252], [203, 213, 225], [51, 65, 85], [15, 23, 42]);
+      drawCard(1, 'TOTAL PAGO', format(kpis.paidAmount || 0), `${kpis.paidCount || 0} despesa(s) paga(s)`, [236, 253, 245], [167, 243, 208], [6, 95, 70], [4, 120, 87]);
+      drawCard(2, 'TOTAL AGUARDANDO', format(kpis.pendingAmount || 0), `${kpis.pendingCount || 0} despesa(s) em aberto`, [255, 251, 235], [253, 230, 138], [146, 64, 14], [180, 83, 9]);
+      drawCard(
+        3,
+        'MAIOR GASTO',
+        topCat ? topCat.categoryLabel : '—',
+        topCat ? `${format(topCat.total)} (${topCat.percentage.toFixed(1)}%)` : 'Sem movimento',
+        [240, 253, 250],
+        [153, 246, 228],
+        [15, 118, 110],
+        [17, 94, 89]
+      );
+
+      // 4. Tabela Consolidada por Categoria
+      const tableHeaders = [['Categoria', 'Qtd.', 'Valor Pago (R$)', 'Aguardando (R$)', 'Total (R$)', '% Mês']];
+      const tableBody = rows.map((r) => [
+        r.categoryLabel,
+        String(r.count),
+        format(r.paidTotal),
+        format(r.pendingTotal),
+        format(r.total),
+        `${r.percentage.toFixed(1).replace('.', ',')}%`
+      ]);
+      tableBody.push([
+        `TOTAL GERAL (${rows.length} ${rows.length === 1 ? 'categoria' : 'categorias'})`,
+        String(kpis.totalCount || 0),
+        format(kpis.paidAmount || 0),
+        format(kpis.pendingAmount || 0),
+        format(kpis.totalAmount || 0),
+        '100,0%'
+      ]);
+      const totalRowIdx = tableBody.length - 1;
+
+      doc.autoTable({
+        head: tableHeaders,
+        body: tableBody,
+        startY: cardY + cardHeight + 4.5,
+        margin: { left: margin, right: margin, bottom: 14 },
+        theme: 'striped',
+        styles: {
+          font: 'helvetica',
+          fontSize: 7.8,
+          cellPadding: 2.2,
+          overflow: 'linebreak',
+          valign: 'middle'
+        },
+        headStyles: {
+          fillColor: [15, 118, 110],
+          textColor: [255, 255, 255],
+          fontStyle: 'bold',
+          halign: 'left'
+        },
+        columnStyles: {
+          0: { cellWidth: 'auto', fontStyle: 'bold' },
+          1: { halign: 'center', cellWidth: 15 },
+          2: { halign: 'right', cellWidth: 28 },
+          3: { halign: 'right', cellWidth: 28 },
+          4: { halign: 'right', cellWidth: 30, fontStyle: 'bold' },
+          5: { halign: 'right', cellWidth: 18, fontStyle: 'bold' }
+        },
+        didParseCell: function (data) {
+          if (data.section === 'body' && data.row.index === totalRowIdx) {
+            data.cell.styles.fillColor = [204, 251, 241];
+            data.cell.styles.textColor = [17, 94, 89];
+            data.cell.styles.fontStyle = 'bold';
+          } else if (data.section === 'body' && data.column.index === 2) {
+            data.cell.styles.textColor = [5, 150, 105];
+          } else if (data.section === 'body' && data.column.index === 3) {
+            data.cell.styles.textColor = [180, 83, 9];
+          }
+        },
+        didDrawPage: function (data) {
+          const str = `Página ${data.pageNumber}`;
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7);
+          doc.setTextColor(115, 115, 115);
+          doc.setDrawColor(220, 220, 220);
+          doc.line(margin, pageHeight - 10, pageWidth - margin, pageHeight - 10);
+          doc.setFont('helvetica', 'bold');
+          doc.text('LEGENDA: LD - LIVRO DIÁRIO  •  REC - RECOLHIMENTO SEMANAL  •  SE - SAÍDA EXTRA', margin, pageHeight - 6.5);
+          doc.setFont('helvetica', 'normal');
+          doc.text(str, pageWidth - margin, pageHeight - 6.5, { align: 'right' });
+          doc.text('2º Oficial de Registro de Imóveis de São José dos Campos - SP • Despesas por Categoria', margin, pageHeight - 3);
+        }
+      });
+
+      doc.save(filename);
+      return true;
+    }
   }
 
   window.ExportService = new ExportService();

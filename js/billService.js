@@ -551,6 +551,131 @@
     }
 
     /**
+     * Consolidação mensal de despesas agrupadas por Categoria (a partir dos lançamentos reais do Supabase)
+     * @param {Array<Object>} bills
+     * @param {number} year
+     * @param {number} monthIndex (0-11)
+     * @param {Object} [options={}] { status, location, search }
+     * @returns {Object}
+     */
+    getCategoryMonthlySummary(bills = [], year, monthIndex, options = {}) {
+      const y = Number(year);
+      const m = Number(monthIndex);
+      const pad = (n) => String(n).padStart(2, '0');
+      const periodKey = `${y}-${pad(m + 1)}`;
+      const statusFilter = options.status || 'todos';
+      const locationFilter = options.location || 'todos';
+      const search = String(options.search || '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+
+      const monthRawBills = this.getMonthBills(Array.isArray(bills) ? bills : [], y, m);
+      const monthEnriched = this.enrichBills(monthRawBills, { targetYear: y, targetMonth: m });
+
+      // Total de categorias distintas com movimento no mês (independente de busca/status, para badge da sidebar)
+      const activeCatSet = new Set();
+      monthEnriched.forEach((b) => {
+        const key = String(b.categoryMeta?.id || b.category || 'outros').trim();
+        if (key) activeCatSet.add(key);
+      });
+
+      const filteredBills = monthEnriched.filter((b) => {
+        if (statusFilter === 'pago' && b.effectiveStatus !== 'pago') return false;
+        if (statusFilter === 'pendente' && b.effectiveStatus === 'pago') return false;
+        if (locationFilter !== 'todos') {
+          const loc = b.location === 'CG' ? 'LD' : (b.location || 'LD');
+          if (loc !== locationFilter) return false;
+        }
+        if (search) {
+          const hay = [
+            b.categoryMeta?.label || '',
+            b.categoryMeta?.name || '',
+            b.category || '',
+            b.description || '',
+            b.notes || '',
+            b.invoiceNumber || '',
+            b.documentNumber || ''
+          ]
+            .join(' ')
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '');
+          if (!hay.includes(search)) return false;
+        }
+        return true;
+      });
+
+      const groupMap = {};
+      filteredBills.forEach((b) => {
+        const catId = String(b.categoryMeta?.id || b.category || 'outros').trim();
+        if (!groupMap[catId]) {
+          groupMap[catId] = {
+            categoryId: catId,
+            categoryLabel: b.categoryMeta?.label || b.categoryMeta?.name || b.category || 'Outros',
+            color: b.categoryMeta?.color || '#059669',
+            icon: b.categoryMeta?.icon || 'tag',
+            count: 0,
+            paidCount: 0,
+            pendingCount: 0,
+            paidTotal: 0,
+            pendingTotal: 0,
+            total: 0,
+            percentage: 0,
+            bills: []
+          };
+        }
+        const amt = Number(b.amount) || 0;
+        groupMap[catId].count += 1;
+        groupMap[catId].total += amt;
+        if (b.effectiveStatus === 'pago') {
+          groupMap[catId].paidCount += 1;
+          groupMap[catId].paidTotal += amt;
+        } else {
+          groupMap[catId].pendingCount += 1;
+          groupMap[catId].pendingTotal += amt;
+        }
+        groupMap[catId].bills.push(b);
+      });
+
+      const totalAmount = filteredBills.reduce((s, b) => s + (Number(b.amount) || 0), 0);
+      const paidBills = filteredBills.filter((b) => b.effectiveStatus === 'pago');
+      const pendingBills = filteredBills.filter((b) => b.effectiveStatus !== 'pago');
+      const paidAmount = paidBills.reduce((s, b) => s + (Number(b.amount) || 0), 0);
+      const pendingAmount = pendingBills.reduce((s, b) => s + (Number(b.amount) || 0), 0);
+
+      const rows = Object.values(groupMap)
+        .map((row) => ({
+          ...row,
+          percentage: totalAmount > 0 ? (row.total / totalAmount) * 100 : 0,
+          bills: row.bills.sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')))
+        }))
+        .sort((a, b) => b.total - a.total || a.categoryLabel.localeCompare(b.categoryLabel, 'pt-BR'));
+
+      const topCategory = rows.length > 0 ? rows[0] : null;
+
+      return {
+        periodKey,
+        year: y,
+        monthIndex: m,
+        rows,
+        filteredBills,
+        kpis: {
+          totalAmount,
+          totalCount: filteredBills.length,
+          paidAmount,
+          paidCount: paidBills.length,
+          pendingAmount,
+          pendingCount: pendingBills.length,
+          filteredCategoriesCount: rows.length,
+          activeCategoriesCount: activeCatSet.size,
+          topCategory
+        }
+      };
+    }
+
+    /**
      * Filtra lançamentos do Portal Extrajudicial TJSP por competência (YYYY-MM), status, grupo e busca
      * @param {Array<Object>} entries
      * @param {Object} filters

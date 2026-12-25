@@ -57,7 +57,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 
   <!-- Estilos Customizados -->
-  <link rel="stylesheet" href="./css/custom.css?v=20261225_wide_container" />
+  <link rel="stylesheet" href="./css/custom.css?v=20261225_despesas_cat" />
 
   <!-- Detecção síncrona pré-renderização: evita flash da tela de login ao dar F5 quando já autenticado -->
   <script>
@@ -600,7 +600,21 @@
             <span id="sidebar-count-portal-extrajudicial" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 shrink-0 min-w-[22px] text-center">0</span>
           </button>
 
-          <!-- 5. Criação e Gestão de Usuários (Exclusivo Master) -->
+          <!-- 5. Despesas por Categoria -->
+          <button
+            type="button"
+            id="sidebar-btn-despesas-categoria"
+            class="sidebar-nav-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-slate-800 transition-colors cursor-pointer text-left"
+            title="Consolidação mensal de despesas agrupadas por categoria com detalhamento e exportação"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <i data-lucide="bar-chart-3" class="w-4 h-4 text-teal-600 shrink-0"></i>
+              <span class="leading-snug">Despesas por Categoria</span>
+            </div>
+            <span id="sidebar-count-despesas-categoria" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300 shrink-0 min-w-[22px] text-center">0</span>
+          </button>
+
+          <!-- 6. Criação e Gestão de Usuários (Exclusivo Master) -->
           <button
             type="button"
             id="sidebar-btn-users"
@@ -2598,15 +2612,194 @@
       </div>
     </div>
 
+    <!-- ========================================================================= -->
+    <!-- VIEW 8: DESPESAS POR CATEGORIA (CONSOLIDAÇÃO MENSAL & DETALHAMENTO)       -->
+    <!-- ========================================================================= -->
+    <div id="view-despesas-categoria" class="hidden space-y-3">
+      <!-- Cabeçalho da Página -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-teal-100 dark:bg-teal-950 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
+            <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+              <span>Despesas por Categoria</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300">
+                Consolidação Mensal
+              </span>
+            </h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">
+              Acompanhamento consolidado das despesas agrupadas por categoria, com detalhamento por lançamento, participação percentual e exportação em CSV/PDF
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0 flex-wrap">
+          <button
+            type="button"
+            class="btn-nav-back-contas inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-slate-700 hover:text-emerald-700 transition-all cursor-pointer shadow-2xs active:scale-95"
+          >
+            <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+            <span>Voltar para Contas a Pagar</span>
+          </button>
+        </div>
+      </div>
 
+      <!-- Cards de Resumo (KPIs) -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+        <div class="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs">
+          <div class="flex items-center justify-between text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+            <span>Total no Mês</span>
+            <i data-lucide="wallet" class="w-3.5 h-3.5 text-teal-600"></i>
+          </div>
+          <div id="cat-exp-kpi-total-amount" class="text-lg font-extrabold text-slate-900 dark:text-white tabular-nums mt-0.5">R$ 0,00</div>
+          <div class="text-[10px] text-slate-500 mt-0.5" id="cat-exp-kpi-total-count">0 lançamentos em 0 categorias</div>
+        </div>
 
+        <div class="bg-white dark:bg-slate-900 p-3 rounded-xl border border-emerald-200/80 dark:border-emerald-900/50 shadow-2xs">
+          <div class="flex items-center justify-between text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
+            <span>Total Pago</span>
+            <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-500"></i>
+          </div>
+          <div id="cat-exp-kpi-paid-amount" class="text-lg font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5">R$ 0,00</div>
+          <div class="text-[10px] text-emerald-700/80 dark:text-emerald-400/80 mt-0.5" id="cat-exp-kpi-paid-count">0 despesas pagas</div>
+        </div>
 
+        <div class="bg-white dark:bg-slate-900 p-3 rounded-xl border border-amber-200/80 dark:border-amber-900/50 shadow-2xs">
+          <div class="flex items-center justify-between text-[10px] font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
+            <span>Total Aguardando</span>
+            <i data-lucide="clock" class="w-3.5 h-3.5 text-amber-500"></i>
+          </div>
+          <div id="cat-exp-kpi-pending-amount" class="text-lg font-extrabold text-amber-700 dark:text-amber-300 tabular-nums mt-0.5">R$ 0,00</div>
+          <div class="text-[10px] text-amber-700/80 dark:text-amber-400/80 mt-0.5" id="cat-exp-kpi-pending-count">0 despesas aguardando</div>
+        </div>
 
+        <div class="bg-white dark:bg-slate-900 p-3 rounded-xl border border-teal-200/80 dark:border-teal-900/50 shadow-2xs">
+          <div class="flex items-center justify-between text-[10px] font-bold text-teal-700 dark:text-teal-400 uppercase tracking-wider">
+            <span>Categoria com Maior Gasto</span>
+            <i data-lucide="trending-up" class="w-3.5 h-3.5 text-teal-600"></i>
+          </div>
+          <div id="cat-exp-kpi-top-name" class="text-sm sm:text-base font-extrabold text-teal-800 dark:text-teal-200 truncate mt-1">—</div>
+          <div class="text-[10px] text-teal-700/80 dark:text-teal-400/80 mt-0.5 font-semibold tabular-nums" id="cat-exp-kpi-top-amount">R$ 0,00 (0%)</div>
+        </div>
+      </div>
 
+      <!-- Painel Principal: Filtros + Tabela Consolidada -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-2xs space-y-4">
+        <!-- Barra de Filtros e Ações -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:flex xl:flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs">
+          <div class="sm:col-span-2 lg:col-span-3 xl:flex xl:flex-wrap items-center gap-2 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4">
+            <div class="flex items-center gap-1.5 sm:col-span-2 md:col-span-2 xl:col-span-1">
+              <span class="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1 whitespace-nowrap">
+                <i data-lucide="calendar" class="w-3.5 h-3.5 text-teal-600"></i>
+                <span>Competência:</span>
+              </span>
+              <select
+                id="cat-exp-filter-month"
+                class="flex-1 xl:flex-none px-2.5 py-1.5 text-xs font-bold rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white cursor-pointer"
+              >
+                <option value="0">Janeiro</option>
+                <option value="1">Fevereiro</option>
+                <option value="2">Março</option>
+                <option value="3">Abril</option>
+                <option value="4">Maio</option>
+                <option value="5">Junho</option>
+                <option value="6">Julho</option>
+                <option value="7">Agosto</option>
+                <option value="8">Setembro</option>
+                <option value="9">Outubro</option>
+                <option value="10">Novembro</option>
+                <option value="11">Dezembro</option>
+              </select>
+              <select
+                id="cat-exp-filter-year"
+                class="px-2.5 py-1.5 text-xs font-bold rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white cursor-pointer"
+              >
+                <option value="2024">2024</option>
+                <option value="2025">2025</option>
+                <option value="2026" selected>2026</option>
+                <option value="2027">2027</option>
+                <option value="2028">2028</option>
+              </select>
+            </div>
 
+            <select
+              id="cat-exp-filter-status"
+              class="w-full xl:w-auto px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 cursor-pointer"
+            >
+              <option value="todos">Status: Todas</option>
+              <option value="pago">Status: Pagas</option>
+              <option value="pendente">Status: Aguardando</option>
+            </select>
 
+            <select
+              id="cat-exp-filter-location"
+              class="w-full xl:w-auto px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 cursor-pointer"
+            >
+              <option value="todos">Local: Todos</option>
+              <option value="LD">Local: LD</option>
+              <option value="REC">Local: REC</option>
+              <option value="SE">Local: SE</option>
+            </select>
+          </div>
 
+          <div class="sm:col-span-2 lg:col-span-3 xl:flex-1 flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2">
+            <div class="relative flex-1 xl:max-w-xs min-w-0">
+              <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              <input
+                type="text"
+                id="cat-exp-search-input"
+                placeholder="Buscar por categoria ou descrição..."
+                class="w-full pl-8 pr-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-xs text-slate-900 dark:text-white focus:ring-1 focus:ring-teal-500"
+              />
+            </div>
 
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                id="btn-export-cat-exp-csv"
+                class="flex-1 sm:flex-none px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 whitespace-nowrap"
+                title="Exportar consolidação por categoria em planilha CSV (Excel)"
+              >
+                <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-emerald-600"></i>
+                <span>Exportar CSV</span>
+              </button>
+              <button
+                type="button"
+                id="btn-export-cat-exp-pdf"
+                class="flex-1 sm:flex-none px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 whitespace-nowrap"
+                title="Baixar relatório consolidado em PDF (A4) / Imprimir"
+              >
+                <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                <span>Imprimir / PDF</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tabela Consolidada por Categoria -->
+        <div class="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs">
+          <div class="overflow-x-auto max-h-[560px]">
+            <table class="w-full text-xs text-left" id="cat-exp-table">
+              <thead class="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 sticky top-0 z-10 border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th class="py-2.5 px-3 font-semibold">Categoria</th>
+                  <th class="py-2.5 px-3 font-semibold text-center whitespace-nowrap">Qtd. Lançamentos</th>
+                  <th class="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Valor Pago</th>
+                  <th class="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Valor Aguardando</th>
+                  <th class="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Total da Categoria</th>
+                  <th class="py-2.5 px-3 font-semibold text-right whitespace-nowrap">% do Mês</th>
+                  <th class="py-2.5 px-3 font-semibold text-center whitespace-nowrap">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="cat-exp-table-body" class="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
+                <!-- Injetado dinamicamente via JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
 
       </div> <!-- fim da div central -->
     </div> <!-- fim da flex row que engloba a aside e o conteúdo central -->
@@ -3687,16 +3880,16 @@
   <!-- ========================================================================= -->
   <!-- SCRIPTS DA APLICAÇÃO (CARREGADOS NA ORDEM DE DEPENDÊNCIA)                 -->
   <!-- ========================================================================= -->
-  <script src="./js/supabaseConfig.js?v=20261222_email_autocomplete"></script>
-  <script src="./js/authService.js?v=20261222_email_autocomplete"></script>
-  <script src="./js/config.js?v=20261222_email_autocomplete"></script>
-  <script src="./js/mockData.js?v=20261222_email_autocomplete"></script>
-  <script src="./js/storage.js?v=20261222_email_autocomplete"></script>
-  <script src="./js/billService.js?v=20261222_email_autocomplete"></script>
-  <script src="./js/chartService.js?v=20261222_email_autocomplete"></script>
-  <script src="./js/exportService.js?v=20261222_email_autocomplete"></script>
-  <script src="./js/ui.js?v=20261225_nf_align"></script>
-  <script src="./js/app.js?v=20261225_keep_row_pos"></script>
+  <script src="./js/supabaseConfig.js?v=20261225_despesas_cat"></script>
+  <script src="./js/authService.js?v=20261225_despesas_cat"></script>
+  <script src="./js/config.js?v=20261225_despesas_cat"></script>
+  <script src="./js/mockData.js?v=20261225_despesas_cat"></script>
+  <script src="./js/storage.js?v=20261225_despesas_cat"></script>
+  <script src="./js/billService.js?v=20261225_despesas_cat"></script>
+  <script src="./js/chartService.js?v=20261225_despesas_cat"></script>
+  <script src="./js/exportService.js?v=20261225_despesas_cat"></script>
+  <script src="./js/ui.js?v=20261225_despesas_cat"></script>
+  <script src="./js/app.js?v=20261225_despesas_cat"></script>
 
 </body>
 </html>

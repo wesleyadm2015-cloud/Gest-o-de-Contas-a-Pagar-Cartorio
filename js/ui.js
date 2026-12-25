@@ -3920,6 +3920,254 @@
       if (window.lucide) window.lucide.createIcons();
     }
 
+    /**
+     * Renderiza a tela "Despesas por Categoria" (KPIs, tabela consolidada e detalhamento expansível)
+     * @param {Object} summary Retorno de BillService.getCategoryMonthlySummary
+     * @param {Set<string>} [expandedCategoryIds] Conjunto de categoryIds atualmente expandidos
+     */
+    renderDespesasPorCategoria(summary, expandedCategoryIds = new Set()) {
+      const format = window.AppConfig.utils.formatBRL;
+      const formatDate = window.AppConfig.utils.formatDate;
+      const escHtml = (str) =>
+        String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+
+      const kpis = summary?.kpis || {
+        totalAmount: 0,
+        totalCount: 0,
+        paidAmount: 0,
+        paidCount: 0,
+        pendingAmount: 0,
+        pendingCount: 0,
+        filteredCategoriesCount: 0,
+        activeCategoriesCount: 0,
+        topCategory: null
+      };
+      const rows = Array.isArray(summary?.rows) ? summary.rows : [];
+
+      // 1. Atualiza Cards de Resumo (KPIs)
+      const totalAmountEl = document.getElementById('cat-exp-kpi-total-amount');
+      const totalCountEl = document.getElementById('cat-exp-kpi-total-count');
+      const paidAmountEl = document.getElementById('cat-exp-kpi-paid-amount');
+      const paidCountEl = document.getElementById('cat-exp-kpi-paid-count');
+      const pendingAmountEl = document.getElementById('cat-exp-kpi-pending-amount');
+      const pendingCountEl = document.getElementById('cat-exp-kpi-pending-count');
+      const topNameEl = document.getElementById('cat-exp-kpi-top-name');
+      const topAmountEl = document.getElementById('cat-exp-kpi-top-amount');
+
+      if (totalAmountEl) totalAmountEl.textContent = format(kpis.totalAmount || 0);
+      if (totalCountEl) {
+        const lLabel = kpis.totalCount === 1 ? 'lançamento' : 'lançamentos';
+        const cLabel = kpis.filteredCategoriesCount === 1 ? 'categoria' : 'categorias';
+        totalCountEl.textContent = `${kpis.totalCount || 0} ${lLabel} em ${kpis.filteredCategoriesCount || 0} ${cLabel}`;
+      }
+      if (paidAmountEl) paidAmountEl.textContent = format(kpis.paidAmount || 0);
+      if (paidCountEl) {
+        const pLabel = kpis.paidCount === 1 ? 'despesa paga' : 'despesas pagas';
+        paidCountEl.textContent = `${kpis.paidCount || 0} ${pLabel}`;
+      }
+      if (pendingAmountEl) pendingAmountEl.textContent = format(kpis.pendingAmount || 0);
+      if (pendingCountEl) {
+        const pendLabel = kpis.pendingCount === 1 ? 'despesa aguardando' : 'despesas aguardando';
+        pendingCountEl.textContent = `${kpis.pendingCount || 0} ${pendLabel}`;
+      }
+      if (topNameEl) {
+        const topLabel = kpis.topCategory ? kpis.topCategory.categoryLabel : '—';
+        topNameEl.textContent = topLabel;
+        topNameEl.title = topLabel;
+      }
+      if (topAmountEl) {
+        if (kpis.topCategory) {
+          const pctStr = (Number(kpis.topCategory.percentage) || 0).toFixed(1).replace('.', ',');
+          topAmountEl.textContent = `${format(kpis.topCategory.total)} (${pctStr}%)`;
+        } else {
+          topAmountEl.textContent = 'Sem movimento no mês';
+        }
+      }
+
+      // 2. Renderiza Tabela Consolidada por Categoria
+      const tbody = document.getElementById('cat-exp-table-body');
+      if (tbody) {
+        if (rows.length === 0) {
+          tbody.innerHTML = `
+            <tr>
+              <td colspan="7" class="py-10 px-4 text-center text-slate-400 dark:text-slate-500">
+                <i data-lucide="folder-search" class="w-8 h-8 mx-auto mb-2 opacity-60"></i>
+                <p class="text-xs font-semibold text-slate-600 dark:text-slate-300">Nenhuma despesa encontrada para os filtros selecionados.</p>
+                <p class="text-[11px] text-slate-400 mt-0.5">Altere a competência, o status, o local ou o termo de busca acima.</p>
+              </td>
+            </tr>
+          `;
+        } else {
+          const isExpandedSet = expandedCategoryIds instanceof Set ? expandedCategoryIds : new Set();
+
+          const bodyHtml = rows
+            .map((row) => {
+              const isExpanded = isExpandedSet.has(row.categoryId);
+              const badgeStyle = window.AppConfig.utils.getCategoryBadgeStyle
+                ? window.AppConfig.utils.getCategoryBadgeStyle(row.color)
+                : '';
+              const pctNum = Number(row.percentage) || 0;
+              const pctStr = `${pctNum.toFixed(1).replace('.', ',')}%`;
+              const barWidth = Math.max(2, Math.min(100, pctNum));
+              const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(String(row.color || '')) ? row.color : '#0d9488';
+
+              const mainRow = `
+                <tr class="hover:bg-teal-50/40 dark:hover:bg-slate-800/50 transition-colors ${isExpanded ? 'bg-teal-50/30 dark:bg-slate-800/40' : ''}">
+                  <td class="py-2.5 px-3">
+                    <span
+                      class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border"
+                      style="${badgeStyle}"
+                    >
+                      <i data-lucide="${escHtml(row.icon || 'tag')}" class="w-3.5 h-3.5 shrink-0"></i>
+                      <span class="truncate max-w-[240px]" title="${escHtml(row.categoryLabel)}">${escHtml(row.categoryLabel)}</span>
+                    </span>
+                  </td>
+                  <td class="py-2.5 px-3 text-center">
+                    <span class="inline-flex items-center justify-center min-w-[26px] px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 tabular-nums">
+                      ${row.count}
+                    </span>
+                  </td>
+                  <td class="py-2.5 px-3 text-right font-semibold tabular-nums whitespace-nowrap text-emerald-700 dark:text-emerald-400">
+                    ${format(row.paidTotal)}
+                  </td>
+                  <td class="py-2.5 px-3 text-right font-semibold tabular-nums whitespace-nowrap text-amber-700 dark:text-amber-400">
+                    ${format(row.pendingTotal)}
+                  </td>
+                  <td class="py-2.5 px-3 text-right font-extrabold tabular-nums whitespace-nowrap text-slate-900 dark:text-white">
+                    ${format(row.total)}
+                  </td>
+                  <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                    <div class="inline-flex flex-col items-end gap-1 min-w-[82px]">
+                      <span class="font-bold text-[11px] tabular-nums text-slate-700 dark:text-slate-200">${pctStr}</span>
+                      <div class="w-20 h-1.5 bg-slate-200/80 dark:bg-slate-700 rounded-full overflow-hidden">
+                        <div class="h-full rounded-full transition-all duration-300" style="width: ${barWidth}%; background-color: ${safeColor};"></div>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="py-2.5 px-3 text-center whitespace-nowrap">
+                    <button
+                      type="button"
+                      class="btn-toggle-cat-exp-detail inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border ${
+                        isExpanded
+                          ? 'bg-teal-600 text-white border-teal-600 hover:bg-teal-700'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-teal-400 hover:text-teal-700 dark:hover:text-teal-300'
+                      } text-[11px] font-bold transition-all cursor-pointer active:scale-95"
+                      data-category-id="${escHtml(row.categoryId)}"
+                      aria-expanded="${isExpanded ? 'true' : 'false'}"
+                    >
+                      <i data-lucide="${isExpanded ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5"></i>
+                      <span>${isExpanded ? 'Ocultar' : 'Detalhar'}</span>
+                    </button>
+                  </td>
+                </tr>
+              `;
+
+              let detailRow = '';
+              if (isExpanded) {
+                const billsList = Array.isArray(row.bills) ? row.bills : [];
+                const detailItemsHtml = billsList
+                  .map((b) => {
+                    const isPaid = b.effectiveStatus === 'pago';
+                    const isOverdue = b.effectiveStatus === 'atrasado';
+                    const dueStr = b.dueDate ? formatDate(b.dueDate) : '—';
+                    const payStr = b.paymentDate ? formatDate(b.paymentDate) : '';
+                    const docParts = [];
+                    if (b.invoiceNumber) docParts.push(`NF ${b.invoiceNumber}`);
+                    if (b.documentNumber) docParts.push(`Doc ${b.documentNumber}`);
+                    const nfDocStr = docParts.length > 0 ? docParts.join(' • ') : '—';
+                    const loc = b.location === 'CG' ? 'LD' : (b.location || 'LD');
+                    const billType = b.billType || (b.expenseType === 'variavel' ? 'V' : 'F');
+
+                    let statusBadge = '';
+                    if (isPaid) {
+                      statusBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"><i data-lucide="check-circle-2" class="w-3 h-3"></i> Pago${payStr ? ` (${payStr})` : ''}</span>`;
+                    } else if (isOverdue) {
+                      statusBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300"><i data-lucide="alert-circle" class="w-3 h-3"></i> Atrasado</span>`;
+                    } else {
+                      statusBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"><i data-lucide="clock" class="w-3 h-3"></i> Aguardando</span>`;
+                    }
+
+                    return `
+                      <tr class="hover:bg-white dark:hover:bg-slate-900/70 transition-colors">
+                        <td class="py-1.5 px-2.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap tabular-nums">${escHtml(dueStr)}</td>
+                        <td class="py-1.5 px-2.5 text-[11px] font-semibold text-slate-800 dark:text-slate-100">
+                          <div class="flex items-center gap-1.5 flex-wrap">
+                            <span>${escHtml(b.description || '')}</span>
+                            <span class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200">${escHtml(loc)}</span>
+                            <span class="px-1.5 py-0.2 rounded text-[9px] font-bold ${billType === 'V' ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300' : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'}">${escHtml(billType)}</span>
+                          </div>
+                        </td>
+                        <td class="py-1.5 px-2.5 text-[11px] text-slate-600 dark:text-slate-400 whitespace-nowrap">${escHtml(nfDocStr)}</td>
+                        <td class="py-1.5 px-2.5 whitespace-nowrap">${statusBadge}</td>
+                        <td class="py-1.5 px-2.5 text-right text-[11px] font-bold text-slate-900 dark:text-white whitespace-nowrap tabular-nums">${format(b.amount)}</td>
+                      </tr>
+                    `;
+                  })
+                  .join('');
+
+                detailRow = `
+                  <tr class="bg-slate-50/90 dark:bg-slate-950/50">
+                    <td colspan="7" class="p-3 sm:px-5 border-b border-slate-200 dark:border-slate-800">
+                      <div class="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden shadow-2xs">
+                        <div class="px-3 py-1.5 bg-teal-50/70 dark:bg-teal-950/30 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px]">
+                          <span class="font-bold text-teal-900 dark:text-teal-200 flex items-center gap-1.5">
+                            <i data-lucide="list-tree" class="w-3.5 h-3.5 text-teal-600"></i>
+                            Lançamentos da categoria "${escHtml(row.categoryLabel)}" (${billsList.length})
+                          </span>
+                          <span class="font-extrabold text-teal-900 dark:text-teal-200 tabular-nums">Subtotal: ${format(row.total)}</span>
+                        </div>
+                        <div class="overflow-x-auto">
+                          <table class="w-full text-left text-[11px]">
+                            <thead class="bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">
+                              <tr>
+                                <th class="py-1.5 px-2.5 font-semibold whitespace-nowrap">Vencimento</th>
+                                <th class="py-1.5 px-2.5 font-semibold">Descrição</th>
+                                <th class="py-1.5 px-2.5 font-semibold whitespace-nowrap">NF / Doc</th>
+                                <th class="py-1.5 px-2.5 font-semibold whitespace-nowrap">Status</th>
+                                <th class="py-1.5 px-2.5 font-semibold text-right whitespace-nowrap">Valor</th>
+                              </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                              ${detailItemsHtml}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              }
+
+              return mainRow + detailRow;
+            })
+            .join('');
+
+          const footerHtml = `
+            <tr class="bg-teal-50/80 dark:bg-teal-950/40 font-extrabold border-t-2 border-teal-200 dark:border-teal-800">
+              <td class="py-3 px-3 text-right uppercase text-[11px] text-teal-950 dark:text-teal-200">
+                TOTAL GERAL NO MÊS (${rows.length} categoria(s)):
+              </td>
+              <td class="py-3 px-3 text-center text-teal-950 dark:text-teal-100 tabular-nums">${kpis.totalCount || 0}</td>
+              <td class="py-3 px-3 text-right tabular-nums whitespace-nowrap text-emerald-700 dark:text-emerald-300">${format(kpis.paidAmount || 0)}</td>
+              <td class="py-3 px-3 text-right tabular-nums whitespace-nowrap text-amber-700 dark:text-amber-300">${format(kpis.pendingAmount || 0)}</td>
+              <td class="py-3 px-3 text-right tabular-nums whitespace-nowrap text-sm text-teal-950 dark:text-white">${format(kpis.totalAmount || 0)}</td>
+              <td class="py-3 px-3 text-right tabular-nums text-[11px] text-teal-900 dark:text-teal-200">100,0%</td>
+              <td></td>
+            </tr>
+          `;
+
+          tbody.innerHTML = bodyHtml + footerHtml;
+        }
+      }
+
+      if (window.lucide) window.lucide.createIcons();
+    }
+
     resetRecurringForm() {
       const form = document.getElementById('recurring-bill-form');
       if (form) form.reset();
