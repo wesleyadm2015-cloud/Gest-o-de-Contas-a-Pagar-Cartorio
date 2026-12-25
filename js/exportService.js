@@ -1001,10 +1001,10 @@
       doc.text(splitFilter, margin, 39.5);
       const filterBottomY = 39.5 + (splitFilter.length - 1) * 3.8;
 
-      // 3. Cards de Resumo (4 KPIs)
+      // 3. Cards de Resumo (3 KPIs)
       const cardY = filterBottomY + 3.5;
-      const gap = 2.5;
-      const cardWidth = (pageWidth - (margin * 2) - (gap * 3)) / 4;
+      const gap = 3;
+      const cardWidth = (pageWidth - (margin * 2) - (gap * 2)) / 3;
       const cardHeight = 14.5;
 
       const drawCard = (idx, title, valueText, subText, fillRGB, borderRGB, titleRGB, valueRGB) => {
@@ -1013,32 +1013,21 @@
         doc.setDrawColor(...borderRGB);
         doc.roundedRect(x, cardY, cardWidth, cardHeight, 1.5, 1.5, 'FD');
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(6.6);
+        doc.setFontSize(6.8);
         doc.setTextColor(...titleRGB);
-        doc.text(title, x + 2.5, cardY + 4.3);
-        doc.setFontSize(8.8);
+        doc.text(title, x + 3, cardY + 4.3);
+        doc.setFontSize(9.5);
         doc.setTextColor(...valueRGB);
-        doc.text(String(valueText).slice(0, 22), x + 2.5, cardY + 9.4);
+        doc.text(String(valueText).slice(0, 26), x + 3, cardY + 9.4);
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(6.3);
+        doc.setFontSize(6.5);
         doc.setTextColor(71, 85, 105);
-        doc.text(String(subText).slice(0, 26), x + 2.5, cardY + 12.8);
+        doc.text(String(subText).slice(0, 34), x + 3, cardY + 12.8);
       };
 
-      const topCat = kpis.topCategory;
-      drawCard(0, 'TOTAL NO MÊS', format(kpis.totalAmount || 0), `${kpis.totalCount || 0} lanç. em ${rows.length} cat.`, [248, 250, 252], [203, 213, 225], [51, 65, 85], [15, 23, 42]);
+      drawCard(0, 'TOTAL NO MÊS', format(kpis.totalAmount || 0), `${kpis.totalCount || 0} lançamento(s) em ${rows.length} categoria(s)`, [248, 250, 252], [203, 213, 225], [51, 65, 85], [15, 23, 42]);
       drawCard(1, 'TOTAL PAGO', format(kpis.paidAmount || 0), `${kpis.paidCount || 0} despesa(s) paga(s)`, [236, 253, 245], [167, 243, 208], [6, 95, 70], [4, 120, 87]);
       drawCard(2, 'TOTAL AGUARDANDO', format(kpis.pendingAmount || 0), `${kpis.pendingCount || 0} despesa(s) em aberto`, [255, 251, 235], [253, 230, 138], [146, 64, 14], [180, 83, 9]);
-      drawCard(
-        3,
-        'MAIOR GASTO',
-        topCat ? topCat.categoryLabel : '—',
-        topCat ? `${format(topCat.total)} (${topCat.percentage.toFixed(1)}%)` : 'Sem movimento',
-        [240, 253, 250],
-        [153, 246, 228],
-        [15, 118, 110],
-        [17, 94, 89]
-      );
 
       // 4. Tabela Consolidada por Categoria
       const tableHeaders = [['Categoria', 'Qtd.', 'Valor Pago (R$)', 'Aguardando (R$)', 'Total (R$)', '% Mês']];

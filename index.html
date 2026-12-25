@@ -57,7 +57,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 
   <!-- Estilos Customizados -->
-  <link rel="stylesheet" href="./css/custom.css?v=20261225_supabase_sync" />
+  <link rel="stylesheet" href="./css/custom.css?v=20261225_cat_3cards" />
 
   <!-- Detecção síncrona pré-renderização: evita flash da tela de login ao dar F5 quando já autenticado -->
   <script>
@@ -2646,7 +2646,7 @@
       </div>
 
       <!-- Cards de Resumo (KPIs) -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         <div class="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs">
           <div class="flex items-center justify-between text-[10px] font-bold text-slate-500 uppercase tracking-wider">
             <span>Total no Mês</span>
@@ -2672,15 +2672,6 @@
           </div>
           <div id="cat-exp-kpi-pending-amount" class="text-lg font-extrabold text-amber-700 dark:text-amber-300 tabular-nums mt-0.5">R$ 0,00</div>
           <div class="text-[10px] text-amber-700/80 dark:text-amber-400/80 mt-0.5" id="cat-exp-kpi-pending-count">0 despesas aguardando</div>
-        </div>
-
-        <div class="bg-white dark:bg-slate-900 p-3 rounded-xl border border-teal-200/80 dark:border-teal-900/50 shadow-2xs">
-          <div class="flex items-center justify-between text-[10px] font-bold text-teal-700 dark:text-teal-400 uppercase tracking-wider">
-            <span>Categoria com Maior Gasto</span>
-            <i data-lucide="trending-up" class="w-3.5 h-3.5 text-teal-600"></i>
-          </div>
-          <div id="cat-exp-kpi-top-name" class="text-sm sm:text-base font-extrabold text-teal-800 dark:text-teal-200 truncate mt-1">—</div>
-          <div class="text-[10px] text-teal-700/80 dark:text-teal-400/80 mt-0.5 font-semibold tabular-nums" id="cat-exp-kpi-top-amount">R$ 0,00 (0%)</div>
         </div>
       </div>
 
@@ -3880,16 +3871,16 @@
   <!-- ========================================================================= -->
   <!-- SCRIPTS DA APLICAÇÃO (CARREGADOS NA ORDEM DE DEPENDÊNCIA)                 -->
   <!-- ========================================================================= -->
-  <script src="./js/supabaseConfig.js?v=20261225_supabase_sync"></script>
-  <script src="./js/authService.js?v=20261225_supabase_sync"></script>
-  <script src="./js/config.js?v=20261225_supabase_sync"></script>
-  <script src="./js/mockData.js?v=20261225_supabase_sync"></script>
-  <script src="./js/storage.js?v=20261225_supabase_sync"></script>
-  <script src="./js/billService.js?v=20261225_supabase_sync"></script>
-  <script src="./js/chartService.js?v=20261225_supabase_sync"></script>
-  <script src="./js/exportService.js?v=20261225_supabase_sync"></script>
-  <script src="./js/ui.js?v=20261225_supabase_sync"></script>
-  <script src="./js/app.js?v=20261225_supabase_sync"></script>
+  <script src="./js/supabaseConfig.js?v=20261225_cat_3cards"></script>
+  <script src="./js/authService.js?v=20261225_cat_3cards"></script>
+  <script src="./js/config.js?v=20261225_cat_3cards"></script>
+  <script src="./js/mockData.js?v=20261225_cat_3cards"></script>
+  <script src="./js/storage.js?v=20261225_cat_3cards"></script>
+  <script src="./js/billService.js?v=20261225_cat_3cards"></script>
+  <script src="./js/chartService.js?v=20261225_cat_3cards"></script>
+  <script src="./js/exportService.js?v=20261225_cat_3cards"></script>
+  <script src="./js/ui.js?v=20261225_cat_3cards"></script>
+  <script src="./js/app.js?v=20261225_cat_3cards"></script>
 
 </body>
 </html>

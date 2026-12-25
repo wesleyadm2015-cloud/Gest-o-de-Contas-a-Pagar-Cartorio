@@ -3956,8 +3956,6 @@
       const paidCountEl = document.getElementById('cat-exp-kpi-paid-count');
       const pendingAmountEl = document.getElementById('cat-exp-kpi-pending-amount');
       const pendingCountEl = document.getElementById('cat-exp-kpi-pending-count');
-      const topNameEl = document.getElementById('cat-exp-kpi-top-name');
-      const topAmountEl = document.getElementById('cat-exp-kpi-top-amount');
 
       if (totalAmountEl) totalAmountEl.textContent = format(kpis.totalAmount || 0);
       if (totalCountEl) {
@@ -3974,19 +3972,6 @@
       if (pendingCountEl) {
         const pendLabel = kpis.pendingCount === 1 ? 'despesa aguardando' : 'despesas aguardando';
         pendingCountEl.textContent = `${kpis.pendingCount || 0} ${pendLabel}`;
-      }
-      if (topNameEl) {
-        const topLabel = kpis.topCategory ? kpis.topCategory.categoryLabel : '—';
-        topNameEl.textContent = topLabel;
-        topNameEl.title = topLabel;
-      }
-      if (topAmountEl) {
-        if (kpis.topCategory) {
-          const pctStr = (Number(kpis.topCategory.percentage) || 0).toFixed(1).replace('.', ',');
-          topAmountEl.textContent = `${format(kpis.topCategory.total)} (${pctStr}%)`;
-        } else {
-          topAmountEl.textContent = 'Sem movimento no mês';
-        }
       }
 
       // 2. Renderiza Tabela Consolidada por Categoria
