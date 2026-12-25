@@ -317,6 +317,7 @@
               this._handleRealtimeUpdate(tableName);
             });
           }
+          this._bindVisibilityResync();
         } catch (rtErr) {
           console.warn('[App] Aviso ao ativar Realtime:', rtErr);
         }
@@ -331,6 +332,50 @@
           document.documentElement.classList.remove('auth-state-booting');
         }
       }
+    }
+
+    /**
+     * Ressincroniza silenciosamente com o Supabase quando o usuário retorna à aba após > 60s
+     * (garante consistência mesmo se o WebSocket de Realtime tiver sido suspenso pelo navegador/SO)
+     * @private
+     */
+    _bindVisibilityResync() {
+      if (this._visibilityResyncBound) return;
+      this._visibilityResyncBound = true;
+      this._lastHiddenAt = 0;
+
+      document.addEventListener('visibilitychange', async () => {
+        if (document.hidden) {
+          this._lastHiddenAt = Date.now();
+          return;
+        }
+        const elapsed = this._lastHiddenAt ? Date.now() - this._lastHiddenAt : 0;
+        if (elapsed < 60000) return;
+        if (!window.AuthService || !window.AuthService.isAuthenticated()) return;
+        try {
+          const [, loadedHolidays, , loadedFixed, loadedPortalMeta] = await Promise.all([
+            window.StorageService.getCategories().catch(() => null),
+            window.StorageService.getHolidays().catch(() => null),
+            window.StorageService.getClosedPeriods().catch(() => null),
+            window.StorageService.getFixedExpenses().catch(() => null),
+            window.StorageService.getPortalMeta().catch(() => null)
+          ]);
+          if (Array.isArray(loadedHolidays)) {
+            this.allHolidays = loadedHolidays;
+            window.AppConfig?.utils?.setHolidaysCache?.(loadedHolidays);
+          }
+          if (Array.isArray(loadedFixed)) {
+            this.allFixedExpenses = loadedFixed;
+          }
+          if (loadedPortalMeta && typeof loadedPortalMeta === 'object') {
+            this.portalMeta = loadedPortalMeta;
+          }
+          window.UIManager?.populateSelectOptions?.();
+          await this.loadData(false);
+        } catch (err) {
+          console.warn('[App] Aviso ao ressincronizar ao retornar à aba:', err?.message || err);
+        }
+      });
     }
 
     /**
@@ -387,8 +432,25 @@
           if (tableName === 'bills') {
             await this.loadData(false);
           } else if (tableName === 'profiles') {
-            if (window.AuthService && window.AuthService.isMaster()) {
-              await this.loadUsersAndRender(false);
+            if (window.AuthService) {
+              const curUser = window.AuthService.getCurrentUser();
+              if (curUser?.id && typeof window.AuthService._loadUserProfile === 'function') {
+                const fresh = await window.AuthService._loadUserProfile(curUser.id).catch(() => null);
+                if (fresh && fresh.ativo === false) {
+                  await window.AuthService.logout();
+                  this._resetSessionState();
+                  window.UIManager?.showLoginScreen?.();
+                  window.UIManager?.showToast?.('Seu acesso foi inativado pelo administrador Master.', 'error', 5500);
+                  return;
+                }
+                if (fresh && window.UIManager) {
+                  window.UIManager.updateHeaderUserProfile(fresh);
+                  window.UIManager.applyRoleAccess(fresh.role);
+                }
+              }
+              if (window.AuthService.isMaster()) {
+                await this.loadUsersAndRender(false);
+              }
             }
             await this.updateAdminSidebarBadges();
           } else if (tableName === 'categories') {
@@ -2632,6 +2694,7 @@
         if (submitText) submitText.textContent = isInvite ? 'Enviando convite...' : 'Criando usuário...';
 
         try {
+          this._markLocalMutation('profiles');
           let createResult = null;
           if (window.AuthService) {
             createResult = await window.AuthService.createUser({
@@ -2686,6 +2749,7 @@
           const nextActive = !isCurrentActive;
 
           try {
+            this._markLocalMutation('profiles');
             if (window.AuthService) {
               await window.AuthService.toggleUserStatus(userId, nextActive);
             }
@@ -2873,6 +2937,7 @@
         }
 
         try {
+          this._markLocalMutation('profiles');
           if (window.AuthService) {
             await window.AuthService.updateProfile(id, { nome: name, role, ativo });
           } else {
@@ -2941,6 +3006,7 @@
           autoShowDailyPopup: autoPopup
         };
 
+        this._markLocalMutation('app_settings');
         await window.StorageService.saveHolidayParams(params);
         window.AppConfig.utils.reloadHolidays();
         window.UIManager.showToast('Parâmetros de feriados e aviso prévio salvos com sucesso!', 'success');
@@ -2952,6 +3018,7 @@
       // Restaurar Parâmetros Padrão de Feriados e Aviso Prévio
       document.getElementById('btn-reset-holiday-params')?.addEventListener('click', async () => {
         if (confirm('Deseja restaurar os parâmetros de feriados e aviso prévio para os padrões cartorários (2 dias úteis)?')) {
+          this._markLocalMutation('app_settings');
           const defaults = await window.StorageService.resetHolidayParams();
           window.AppConfig.utils.reloadHolidays();
           window.UIManager.renderHolidayParams(defaults);
@@ -4105,6 +4172,7 @@
         const alertThreshold = parseInt(document.getElementById('budget-alert-threshold').value, 10) || 80;
 
         try {
+          this._markLocalMutation('app_settings');
           await window.StorageService.saveBudgetSettings({ monthlyBudget, alertThreshold });
           window.UIManager.showToast('Parâmetros de orçamento salvos no Supabase!', 'success');
 
@@ -4370,6 +4438,7 @@
       window.UIManager.setButtonLoading(submitBtn, true, 'Salvando...');
       try {
         this._markLocalMutation('bills');
+        this._markLocalMutation('portal_extrajudicial_entries');
         let savedBill;
         if (id) {
           savedBill = await window.StorageService.update(id, billData);
@@ -4657,6 +4726,7 @@
       this._removeBillFromState(bill.id);
       window.UIManager.closeDeleteModal();
       this._markLocalMutation('bills');
+      this._markLocalMutation('portal_extrajudicial_entries');
 
       try {
         await window.StorageService.delete(bill.id);
@@ -5140,7 +5210,11 @@
             btn.textContent = 'Salvando...';
           }
 
-          const supabaseClient = window.SupabaseConfig?.client || window.AuthService?._client;
+          const supabaseClient =
+            window.supabaseClient ||
+            window.SUPABASE_CONFIG?.getClient?.() ||
+            window.SUPABASE_CONFIG?.client ||
+            window.AuthService?._client;
           if (!supabaseClient) {
             if (msg) {
               msg.style.color = '#dc2626';

@@ -596,11 +596,14 @@
        */
       reloadHolidays(holidays = null) {
         try {
-          const rawParams = localStorage.getItem('contadiaria_holiday_params_v1');
-          if (rawParams) {
-            const parsedParams = JSON.parse(rawParams);
-            if (parsedParams && typeof parsedParams === 'object') {
-              window.AppConfig.HOLIDAY_PARAMS = parsedParams;
+          // Só usa o espelho local se HOLIDAY_PARAMS ainda não tiver sido carregado do Supabase
+          if (!window.AppConfig.HOLIDAY_PARAMS || typeof window.AppConfig.HOLIDAY_PARAMS !== 'object') {
+            const rawParams = localStorage.getItem('contadiaria_holiday_params_v1');
+            if (rawParams) {
+              const parsedParams = JSON.parse(rawParams);
+              if (parsedParams && typeof parsedParams === 'object') {
+                window.AppConfig.HOLIDAY_PARAMS = parsedParams;
+              }
             }
           }
         } catch (e) {

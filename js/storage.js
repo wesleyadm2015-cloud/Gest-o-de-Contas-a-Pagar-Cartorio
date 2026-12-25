@@ -162,6 +162,24 @@
     }
 
     /**
+     * Remove a entrada auxiliar de uma conta excluída para manter `app_settings` e cache limpos
+     * @private
+     */
+    async _removeBillExtraFieldsFallback(billId) {
+      if (!billId) return;
+      const allMap = { ...this._readBillExtraFieldsMap() };
+      if (!(String(billId) in allMap)) return;
+      delete allMap[String(billId)];
+      this._billExtraFieldsCache = allMap;
+      try {
+        localStorage.setItem(this.billExtraFieldsKey, JSON.stringify(allMap));
+      } catch {}
+      try {
+        await this._saveRemoteSetting('bill_extra_fields_fallback', allMap);
+      } catch {}
+    }
+
+    /**
      * Verifica se a linha retornada pelo Supabase contém qualquer uma das colunas candidatas
      * @private
      */
@@ -184,7 +202,7 @@
         { key: 'category', cols: ['category', 'category_id', 'categoryId'], normalize: (v) => String(v || 'outros').trim() || 'outros' },
         { key: 'invoiceNumber', cols: ['invoice_number', 'invoiceNumber', 'nf_number', 'nf'], normalize: (v) => String(v || '').trim() },
         { key: 'documentNumber', cols: ['document_number', 'documentNumber', 'doc_number', 'doc'], normalize: (v) => String(v || '').trim() },
-        { key: 'paymentMethod', cols: ['payment_method', 'paymentMethod'], normalize: (v) => String(v || 'pix').trim() || 'pix' },
+        { key: 'paymentMethod', cols: ['payment_method', 'paymentMethod'], normalize: (v) => String(v || 'boleto').trim() || 'boleto' },
         { key: 'notes', cols: ['notes', 'observacoes', 'obs'], normalize: (v) => String(v || '').trim() },
         { key: 'paymentDate', cols: ['payment_date', 'paymentDate', 'paid_at'], normalize: (v) => this._normalizeDateValue(v) },
         { key: 'status', cols: ['status'], normalize: (v) => String(v || 'pendente').trim() },
@@ -264,7 +282,7 @@
       const status = row.status ?? extra.status ?? 'pendente';
       const rawPaymentDate = row.payment_date ?? row.paymentDate ?? row.paid_at ?? extra.paymentDate;
       const paymentDate = this._normalizeDateValue(rawPaymentDate);
-      const paymentMethod = row.payment_method ?? row.paymentMethod ?? extra.paymentMethod ?? 'pix';
+      const paymentMethod = row.payment_method ?? row.paymentMethod ?? extra.paymentMethod ?? 'boleto';
       const notes = String(row.notes ?? row.observacoes ?? row.obs ?? extra.notes ?? '').trim();
       const portalRubrica = String(row.portal_rubrica ?? row.portalRubrica ?? extra.portalRubrica ?? '').trim();
 
@@ -331,7 +349,7 @@
           category: billData.category || 'outros',
           portal_rubrica: String(billData.portalRubrica || '').trim(),
           status: finalStatus,
-          payment_method: billData.paymentMethod || 'pix',
+          payment_method: billData.paymentMethod || 'boleto',
           invoice_status: billData.invoiceStatus || ((invoiceNumber || documentNumber) ? 'recebida' : 'aguardando'),
           notes: String(billData.notes || '').trim(),
           payment_date: finalPaymentDate,
@@ -362,7 +380,7 @@
       if (billData.documentNumber !== undefined) payload.document_number = String(billData.documentNumber || '').trim();
       if (billData.amount !== undefined) payload.amount = Number(billData.amount) || 0;
       if (billData.category !== undefined) payload.category = billData.category || 'outros';
-      if (billData.paymentMethod !== undefined) payload.payment_method = billData.paymentMethod || 'pix';
+      if (billData.paymentMethod !== undefined) payload.payment_method = billData.paymentMethod || 'boleto';
       if (billData.invoiceStatus !== undefined) payload.invoice_status = billData.invoiceStatus;
       if (billData.notes !== undefined) payload.notes = String(billData.notes || '').trim();
       if (billData.portalRubrica !== undefined) payload.portal_rubrica = String(billData.portalRubrica || '').trim();
@@ -770,6 +788,7 @@
         }
 
         await this._deleteBillFromPortalTable(id);
+        await this._removeBillExtraFieldsFallback(id);
         const remaining = this._getStoredBills().filter((b) => String(b.id) !== String(id));
         this._syncLocalCache(remaining);
         return true;
@@ -1058,9 +1077,23 @@
         });
 
         this._closedPeriodsCache = map;
+        try {
+          localStorage.setItem(this.closedPeriodsKey, JSON.stringify(map));
+        } catch {}
         return map;
       }
 
+      // Fallback offline apenas se o cliente Supabase estiver indisponível
+      try {
+        const raw = localStorage.getItem(this.closedPeriodsKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            this._closedPeriodsCache = parsed;
+            return { ...parsed };
+          }
+        }
+      } catch {}
       return this.getClosedPeriodsSync();
     }
 
@@ -1157,6 +1190,9 @@
         delete nextMap[key];
       }
       this._closedPeriodsCache = nextMap;
+      try {
+        localStorage.setItem(this.closedPeriodsKey, JSON.stringify(nextMap));
+      } catch {}
       return savedRow;
     }
 
@@ -1183,43 +1219,41 @@
     // =========================================================================
 
     /**
-     * Retorna a lista de usuários cadastrados no sistema
+     * Retorna a lista de usuários cadastrados diretamente de `public.profiles` no Supabase
+     * (mantendo fallback local apenas quando o Supabase estiver indisponível)
      * @returns {Promise<Array<Object>>}
      */
     async getUsers() {
-      return new Promise((resolve) => {
+      const supabase = this._getSupabase();
+      if (supabase) {
         try {
-          const raw = localStorage.getItem(this.usersKey);
-          let users = raw ? JSON.parse(raw) : null;
-          if (!Array.isArray(users) || users.length === 0) {
-            users = [
-              {
-                id: 'usr_wesley',
-                name: 'Wesley Paranhos',
-                email: 'wesley@2oficialsjc.com.br',
-                role: 'admin',
-                location: 'LD',
-                status: 'ativo',
-                createdAt: new Date().toISOString()
-              },
-              {
-                id: 'usr_financeiro',
-                name: 'Equipe Financeira',
-                email: 'financeiro@2oficialsjc.com.br',
-                role: 'financeiro',
-                location: 'Todas',
-                status: 'ativo',
-                createdAt: new Date().toISOString()
-              }
-            ];
-            localStorage.setItem(this.usersKey, JSON.stringify(users));
+          const { data, error } = await this._query((client) =>
+            client
+              .from('profiles')
+              .select('*')
+              .order('created_at', { ascending: false })
+          );
+          if (!error && Array.isArray(data)) {
+            return data.map((row) => ({
+              ...row,
+              name: row.nome || row.name || row.email || 'Usuário',
+              nome: row.nome || row.name || row.email || 'Usuário',
+              status: row.ativo === false ? 'inativo' : 'ativo'
+            }));
           }
-          resolve(users);
         } catch (err) {
-          console.error('Erro ao ler usuários:', err);
-          resolve([]);
+          console.warn('[StorageService] Aviso ao ler public.profiles no Supabase:', err?.message || err);
         }
-      });
+      }
+
+      try {
+        const raw = localStorage.getItem(this.usersKey);
+        const users = raw ? JSON.parse(raw) : [];
+        return Array.isArray(users) ? users : [];
+      } catch (err) {
+        console.error('Erro ao ler cache local de usuários:', err);
+        return [];
+      }
     }
 
     /**
@@ -1326,6 +1360,9 @@
           (Array.isArray(data) ? data : []).map((r) => this._mapRowToHoliday(r)).filter(Boolean)
         );
         this._holidaysCache = mapped;
+        try {
+          localStorage.setItem(this.holidaysKey, JSON.stringify(mapped));
+        } catch {}
         if (window.AppConfig?.utils?.setHolidaysCache) {
           window.AppConfig.utils.setHolidaysCache(mapped);
         } else if (window.AppConfig) {
@@ -1339,7 +1376,15 @@
         return mapped;
       }
 
-      const fallback = this._sortHolidays(this._holidaysCache || []);
+      let fallback = this._holidaysCache || [];
+      if (fallback.length === 0) {
+        try {
+          const raw = localStorage.getItem(this.holidaysKey);
+          const parsed = raw ? JSON.parse(raw) : [];
+          if (Array.isArray(parsed)) fallback = parsed;
+        } catch {}
+      }
+      fallback = this._sortHolidays(fallback);
       if (year !== null && year !== undefined && String(year) !== 'todos') {
         const yStr = String(year);
         return fallback.filter((h) => (h.holidayDate || h.date || '').startsWith(yStr));
@@ -1619,7 +1664,8 @@
       return {
         id: String(cat.id),
         name: String(cat.name || cat.label || cat.id).trim(),
-        color: String(cat.color || '#059669').trim()
+        color: String(cat.color || '#059669').trim(),
+        icon: String(cat.icon || 'tag').trim() || 'tag'
       };
     }
 
@@ -1693,18 +1739,21 @@
 
       const catId = String(catData.id || '').trim() || this._slugifyCategoryId(displayName);
       const color = String(catData.color || '#059669').trim();
-      const rowPayload = this._mapCategoryToRow({ id: catId, name: displayName, color });
+      const icon = String(catData.icon || 'tag').trim() || 'tag';
+      const rowPayload = this._mapCategoryToRow({ id: catId, name: displayName, color, icon });
 
       const supabase = this._getSupabase();
       let savedCat = this._mapRowToCategory(rowPayload);
 
       if (supabase) {
-        const { data, error } = await this._query((client) =>
-          client
-            .from(this.categoriesTable)
-            .upsert([rowPayload], { onConflict: 'id' })
-            .select()
-            .single()
+        const { data, error } = await this._executeWriteWithColumnFallback(
+          (payload) =>
+            supabase
+              .from(this.categoriesTable)
+              .upsert([payload], { onConflict: 'id' })
+              .select()
+              .single(),
+          rowPayload
         );
 
         if (error) {
@@ -1713,7 +1762,7 @@
         }
 
         if (data) {
-          savedCat = this._mapRowToCategory(data);
+          savedCat = this._mapRowToCategory({ icon, ...data });
         }
       }
 
@@ -1765,10 +1814,12 @@
       // Reatribui contas e despesas fixas vinculadas a essa categoria no Supabase
       if (supabase) {
         const nowISO = new Date().toISOString();
-        const { error: catErr } = await supabase
-          .from(this.billsTable)
-          .update({ category: fallbackCat, updated_at: nowISO })
-          .eq('category', catId);
+        const { error: catErr } = await this._query((client) =>
+          client
+            .from(this.billsTable)
+            .update({ category: fallbackCat, updated_at: nowISO })
+            .eq('category', catId)
+        );
         if (catErr) {
           console.warn('[StorageService] Aviso ao reatribuir categoria em bills no Supabase:', catErr.message);
         }
@@ -1875,9 +1926,20 @@
       const supabase = this._getSupabase();
       if (supabase) {
         const rows = Object.values(defaults).map((c) => this._mapCategoryToRow(c));
-        const { error } = await supabase
-          .from(this.categoriesTable)
-          .upsert(rows, { onConflict: 'id' });
+        let { error } = await this._query((client) =>
+          client
+            .from(this.categoriesTable)
+            .upsert(rows, { onConflict: 'id' })
+        );
+        if (error && this._extractMissingColumn(error) === 'icon') {
+          const rowsNoIcon = rows.map(({ icon, ...rest }) => rest);
+          const retryRes = await this._query((client) =>
+            client
+              .from(this.categoriesTable)
+              .upsert(rowsNoIcon, { onConflict: 'id' })
+          );
+          error = retryRes.error;
+        }
         if (error && !this._isMissingTableError(error)) {
           throw new Error(error.message || 'Erro ao restaurar categorias no Supabase.');
         }
@@ -1950,7 +2012,7 @@
         dueDay,
         baseAmount,
         amount: baseAmount,
-        paymentMethod: row.payment_method ?? row.paymentMethod ?? 'pix',
+        paymentMethod: row.payment_method ?? row.paymentMethod ?? 'boleto',
         notes: String(row.notes || '').trim()
       };
     }
@@ -1961,13 +2023,17 @@
       const categoryId = String(item.categoryId ?? item.category_id ?? item.category ?? 'outros').trim() || 'outros';
       const dueDay = Math.min(31, Math.max(1, parseInt(item.dueDay ?? item.due_day, 10) || 1));
       const baseAmount = Number(item.baseAmount ?? item.base_amount ?? item.amount) || 0;
+      const paymentMethod = String(item.paymentMethod ?? item.payment_method ?? 'boleto').trim() || 'boleto';
+      const notes = String(item.notes ?? '').trim();
 
       return {
         description: String(item.description || '').trim(),
         location,
         category_id: categoryId,
         due_day: dueDay,
-        base_amount: baseAmount
+        base_amount: baseAmount,
+        payment_method: paymentMethod,
+        notes
       };
     }
 
@@ -2008,10 +2074,21 @@
           (Array.isArray(data) ? data : []).map((row) => this._mapRowToFixedExpense(row)).filter(Boolean)
         );
         this._fixedExpensesCache = mapped;
+        try {
+          localStorage.setItem(this.recurringKey, JSON.stringify(mapped));
+        } catch {}
         return mapped;
       }
 
-      return this._sortFixedExpenses(this._fixedExpensesCache || []);
+      let fallback = this._fixedExpensesCache || [];
+      if (fallback.length === 0) {
+        try {
+          const raw = localStorage.getItem(this.recurringKey);
+          const parsed = raw ? JSON.parse(raw) : [];
+          if (Array.isArray(parsed)) fallback = parsed;
+        } catch {}
+      }
+      return this._sortFixedExpenses(fallback);
     }
 
     /**
@@ -2035,21 +2112,25 @@
       if (supabase) {
         let result;
         if (existingId) {
-          result = await this._query((client) =>
-            client
-              .from(this.fixedExpensesTable)
-              .update(rowPayload)
-              .eq('id', existingId)
-              .select()
-              .single()
+          result = await this._executeWriteWithColumnFallback(
+            (payload) =>
+              supabase
+                .from(this.fixedExpensesTable)
+                .update(payload)
+                .eq('id', existingId)
+                .select()
+                .single(),
+            rowPayload
           );
         } else {
-          result = await this._query((client) =>
-            client
-              .from(this.fixedExpensesTable)
-              .insert([rowPayload])
-              .select()
-              .single()
+          result = await this._executeWriteWithColumnFallback(
+            (payload) =>
+              supabase
+                .from(this.fixedExpensesTable)
+                .insert([payload])
+                .select()
+                .single(),
+            rowPayload
           );
         }
 
@@ -2059,12 +2140,19 @@
           throw new Error(error.message || 'Erro ao gravar despesa fixa no Supabase.');
         }
 
-        const saved = this._mapRowToFixedExpense(data);
+        const saved = this._mapRowToFixedExpense({
+          payment_method: rowPayload.payment_method,
+          notes: rowPayload.notes,
+          ...data
+        });
         const list = Array.isArray(this._fixedExpensesCache) ? [...this._fixedExpensesCache] : [];
         const idx = list.findIndex((i) => String(i.id) === String(saved.id));
         if (idx !== -1) list[idx] = saved;
         else list.push(saved);
         this._fixedExpensesCache = this._sortFixedExpenses(list);
+        try {
+          localStorage.setItem(this.recurringKey, JSON.stringify(this._fixedExpensesCache));
+        } catch {}
         return saved;
       }
 
@@ -2379,7 +2467,8 @@
         const rubricaLabel = rMeta?.label || `${rubricaId} - Conta Portal TJSP`;
         const dueDate = this._normalizeDateValue(bill.dueDate);
         const paymentDate = bill.status === 'pago' ? this._normalizeDateValue(bill.paymentDate) : null;
-        const competence = this.getPeriodKey(dueDate) || this.getPeriodKey(new Date());
+        const now = new Date();
+        const competence = this.getPeriodKey(dueDate) || this.getPeriodKey(now.getFullYear(), now.getMonth());
         const userId = window.AuthService?.getCurrentUser?.()?.id || null;
 
         const payload = {
@@ -2603,17 +2692,43 @@
 
       channel.subscribe((status) => {
         if (status === 'SUBSCRIBED') {
+          this._realtimeRetryCount = 0;
           console.log('[StorageService] Sincronização em tempo real ativa com o Supabase.');
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          console.warn(`[StorageService] Realtime desconectado (${status}). Tentando reconectar...`);
+          this._scheduleRealtimeReconnect(onTableChange);
         }
       });
 
       this._realtimeChannel = channel;
+      this._realtimeCallback = onTableChange;
+    }
+
+    /**
+     * Reagenda reconexão automática do canal Realtime em caso de queda temporária de rede
+     * @private
+     */
+    _scheduleRealtimeReconnect(onTableChange) {
+      if (this._realtimeRetryTimer) clearTimeout(this._realtimeRetryTimer);
+      const attempt = (this._realtimeRetryCount || 0) + 1;
+      if (attempt > 5) return;
+      this._realtimeRetryCount = attempt;
+      const delayMs = Math.min(30000, attempt * 4000);
+      this._realtimeRetryTimer = setTimeout(() => {
+        if (window.AuthService && !window.AuthService.isAuthenticated()) return;
+        this.subscribeRealtime(onTableChange || this._realtimeCallback);
+      }, delayMs);
     }
 
     /**
      * Encerra assinatura Realtime (usado no logout)
      */
     unsubscribeRealtime() {
+      if (this._realtimeRetryTimer) {
+        clearTimeout(this._realtimeRetryTimer);
+        this._realtimeRetryTimer = null;
+      }
+      this._realtimeRetryCount = 0;
       const supabase = this._getSupabase();
       if (this._realtimeChannel && supabase && typeof supabase.removeChannel === 'function') {
         try {
@@ -2653,7 +2768,7 @@
         dueDay: actualDay,
         location: rec.location || 'LD',
         category: rec.categoryId || rec.category || 'outros',
-        paymentMethod: rec.paymentMethod || 'pix',
+        paymentMethod: rec.paymentMethod || 'boleto',
         expenseType: 'fixa',
         status: 'pendente',
         notes: rec.notes || ''
@@ -2707,7 +2822,7 @@
             dueDay: actualDay,
             location: rec.location || 'LD',
             category: rec.categoryId || rec.category || 'outros',
-            paymentMethod: rec.paymentMethod || 'pix',
+            paymentMethod: rec.paymentMethod || 'boleto',
             expenseType: 'fixa',
             status: 'pendente',
             notes: rec.notes || ''
